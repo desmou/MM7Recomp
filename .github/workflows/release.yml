@@ -1,6 +1,6 @@
-# Build the Mega Man 7 SETUP PACK for Linux, Windows, macOS
-# arm64 and macOS Intel, tag the commit, and publish the four zips as a
-# GitHub Release.
+# Build the Mega Man 7 SETUP PACK for Linux and Windows, tag the commit, and
+# publish the zips as a GitHub Release. macOS is paused until it has been
+# tested on a Mac: see the commented matrix entries below.
 #
 # HUMAN-TRIGGERED ONLY. There is no push, pull_request or schedule trigger and
 # there must never be one: a run is a release decision, made by a person on
@@ -11,10 +11,10 @@
 # WHAT A RUN DOES, with the defaults:
 #   1. Picks the next version: the latest v* tag with its patch number bumped
 #      (or VERSION when there is no tag yet, or whatever `version` says).
-#   2. Builds the setup host for all four platforms with that version as the
+#   2. Builds the setup host for each platform in the matrix with that version as the
 #      lobby pin, and packages it.
 #   3. Tags the commit the run was started from as vX.Y.Z and publishes a
-#      public GitHub Release with the four zips. Uncheck publish_release for a
+#      public GitHub Release with the platform zips. Uncheck publish_release for a
 #      dry run that only uploads workflow artifacts.
 #
 # WHAT THIS BUILDS. Not the game. src/gen/*.c is recompiler output derived
@@ -171,10 +171,12 @@ jobs:
             artifact: linux-x64
           - os: windows-2022
             artifact: windows-x64
-          - os: macos-15
-            artifact: macos-arm64
-          - os: macos-15-intel
-            artifact: macos-x64
+          # macOS paused until tested on a Mac. To restore it, uncomment
+          # these and add 2 to EXPECTED_ZIPS in the publish job.
+          # - os: macos-15
+          #   artifact: macos-arm64
+          # - os: macos-15-intel
+          #   artifact: macos-x64
     defaults:
       run:
         shell: bash
@@ -304,18 +306,19 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           find artifacts -type f -name "${ZIP_PREFIX}-*.zip" -exec cp -v {} dist/ \;
-          # Four platforms in, four zips out. A release that silently carries
-          # three is the failure this counts for.
+          # One zip per matrix platform. A release that silently carries
+          # fewer is the failure this counts for.
+          EXPECTED_ZIPS=2
           count="$(find dist -name "${ZIP_PREFIX}-*.zip" | wc -l | tr -d ' ')"
-          if [[ "${count}" -ne 4 ]]; then
-            echo "::error::expected 4 platform zips, found ${count}"
+          if [[ "${count}" -ne "${EXPECTED_ZIPS}" ]]; then
+            echo "::error::expected ${EXPECTED_ZIPS} platform zips, found ${count}"
             ls -la dist
             exit 1
           fi
           ( cd dist && sha256sum "${ZIP_PREFIX}"-*.zip > SHA256SUMS )
           cat dist/SHA256SUMS
 
-      # The tag is created here, after all four builds succeeded, so a failed
+      # The tag is created here, after every build succeeded, so a failed
       # build never leaves a version number claimed by nothing.
       - name: Tag the commit
         env:
