@@ -41,9 +41,11 @@ enable **Widescreen**, then choose the *Aspect ratio* (Fit to screen, 16:9, 21:9
 
 What has been checked, at 16:9 unless noted:
 
-- The opening stage, including the mid-boss, also at 21:9 and 32:9.
-- All eight robot master stages from the start and from each checkpoint, and
-  the boss fights of all of them reached that way.
+- A new game from power-on: the title, both opening scenes and the opening
+  stage up to the mid-boss, at 16:9, 21:9, 32:9 and an in-between "Fit to
+  screen" width.
+- All eight robot master stages from the start (also at 32:9) and from each
+  checkpoint, and the boss fights of all of them reached that way.
 - The Wily fortress stages from their start (reached by setting the stage
   number), including a Bass fight and a robot master rematch.
 - Not checked: the Robot Museum, the final Wily fights, the ending, the
@@ -54,7 +56,7 @@ Known issues:
 - Turbo Man's stage is mostly shown at 4:3 (see above), and its life bar
   stays at its native position: in that stage the renderer could draw an
   anchored bar twice, an engine issue that has been reported.
-- Wider views keep more enemies alive at once. At 32:9 the opening stage
+- Wider views keep more enemies alive at once. At 32:9 the stage openings
   peaked at 12 of the game's 16 enemy slots; a crowded room could still run
   out, in which case the game skips spawning the extra enemy.
 
@@ -70,7 +72,7 @@ one widescreen behaviour and is not needed for normal play):
 | `SNESRECOMP_WS_HUD_STAGE_GUARD` | Anchors the HUD in Turbo Man's stage too |
 
 `SNESRECOMP_WS_EXTRA=<pixels>` fixes the width added to each side, whatever
-the window size (43 is 16:9, 96 is 21:9, 128 is 32:9).
+the window size (43 is 16:9, 96 is 21:9, 213 is 32:9).
 
 ## Playing a release
 
