@@ -17,8 +17,9 @@
 # player downloads nothing.
 #
 # Writes: dist/Mega-Man-7-Recomp-v<VERSION>-<Platform>-<arch>.zip, the same
-# pattern as the sibling Command Mission Recomp downloads. The folder inside
-# the zip keeps the packager's own name.
+# pattern as the sibling Command Mission Recomp downloads; on Linux the same
+# folder as a .tar.xz instead, the format RecompLauncher installs there. The
+# folder inside the archive keeps the packager's own name.
 set -euo pipefail
 
 # A silent exit is the worst outcome a packaging step can have: the first
@@ -86,4 +87,15 @@ esac
 FROM="dist/${ZIP_PREFIX}-${VERSION}-${PLATFORM}.zip"
 TO="dist/${ZIP_PREFIX}-v${VERSION}-${PRETTY}.zip"
 mv -f "$FROM" "$TO"
+
+# Linux downloads are a tarball of the same folder. zip -y / unzip keep the
+# executable bits and the toolchain's links, so repacking loses nothing.
+if [[ "$PLATFORM" == linux-* ]]; then
+  TARBALL="dist/${ZIP_PREFIX}-v${VERSION}-${PRETTY}.tar.xz"
+  UNPACKED="$(mktemp -d)"
+  unzip -q "$TO" -d "$UNPACKED"
+  tar -C "$UNPACKED" -cf - "${ZIP_PREFIX}-${VERSION}-${PLATFORM}" | xz -T0 -6 > "$TARBALL"
+  rm -rf "$UNPACKED" "$TO"
+  TO="$TARBALL"
+fi
 echo "Release download: $TO"

@@ -278,7 +278,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ env.ZIP_PREFIX }}-${{ matrix.artifact }}
-          path: dist/${{ env.ZIP_PREFIX }}-*.zip
+          path: |
+            dist/${{ env.ZIP_PREFIX }}-*.zip
+            dist/${{ env.ZIP_PREFIX }}-*.tar.xz
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
@@ -305,17 +307,18 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist
-          find artifacts -type f -name "${ZIP_PREFIX}-*.zip" -exec cp -v {} dist/ \;
-          # One zip per matrix platform. A release that silently carries
+          # Windows is a .zip, Linux a .tar.xz of the same folder.
+          find artifacts -type f \( -name "${ZIP_PREFIX}-*.zip" -o -name "${ZIP_PREFIX}-*.tar.xz" \) -exec cp -v {} dist/ \;
+          # One download per matrix platform. A release that silently carries
           # fewer is the failure this counts for.
           EXPECTED_ZIPS=2
-          count="$(find dist -name "${ZIP_PREFIX}-*.zip" | wc -l | tr -d ' ')"
+          count="$(find dist \( -name "${ZIP_PREFIX}-*.zip" -o -name "${ZIP_PREFIX}-*.tar.xz" \) | wc -l | tr -d ' ')"
           if [[ "${count}" -ne "${EXPECTED_ZIPS}" ]]; then
-            echo "::error::expected ${EXPECTED_ZIPS} platform zips, found ${count}"
+            echo "::error::expected ${EXPECTED_ZIPS} platform downloads, found ${count}"
             ls -la dist
             exit 1
           fi
-          ( cd dist && sha256sum "${ZIP_PREFIX}"-*.zip > SHA256SUMS )
+          ( cd dist && sha256sum "${ZIP_PREFIX}"-*.zip "${ZIP_PREFIX}"-*.tar.xz > SHA256SUMS )
           cat dist/SHA256SUMS
 
       # The tag is created here, after every build succeeded, so a failed
@@ -386,6 +389,7 @@ jobs:
           body_path: notes.md
           files: |
             dist/${{ env.ZIP_PREFIX }}-*.zip
+            dist/${{ env.ZIP_PREFIX }}-*.tar.xz
             dist/SHA256SUMS
           fail_on_unmatched_files: true
           make_latest: true
