@@ -1,45 +1,29 @@
-﻿# Build directories and compiled outputs
-build/
-build-*/
-cmake-build-*/
-CMakeFiles/
-CMakeCache.txt
-*.exe
-*.dll
-*.lib
-*.a
-*.o
-*.obj
-*.pdb
+# Generated recompiler output — derived from a copyrighted ROM. Never commit.
+/src/gen/
+/recomp/funcs.h
 
-# Generated recompilation code and assets
-generated/
-rom_identity.txt
-
-# ROMs and game images
+# The ROM itself, in every form. Players supply their own.
 *.sfc
 *.smc
 *.fig
 *.swc
-*.zip
-*.7z
-*.rar
+*.srm
 
-# Logs and local backups
-*.log
-step*-log.txt
-step*-errors.txt
-*.bak
-*.tmp
+# Build trees and packaged output
+/build/
+/build-*/
+/dist/
+/saves/
 
-# Local editor files
-.vs/
-.vscode/
-.idea/
+# Local probe output that names paths on one machine
+/rom_probe.json
 
-# Python cache
-__pycache__/
-*.pyc
+# Launcher/runtime state written beside the executable (and in the repo root
+# when the game is run from there): the cached ROM path, keybinds, settings.
+# All of it is one machine's, none of it is the project's.
+/rom.cfg
+/keybinds.ini
+/config.ini
+/input.ini
 
-# Outdated Unix build script (Windows build only)
-/build.sh
+.DS_Store

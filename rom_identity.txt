@@ -1,0 +1,26 @@
+# ROM identity for Mega Man 7 — the single source of truth.
+#
+# Read by three consumers, so a revision change is made once, here:
+#   - the build   (CMake generates snesrecomp_rom_identity.h from this file)
+#   - tools/regen.sh
+#   - .github/workflows/release.yml
+#
+# Format is `key = value`, one per line; `#` starts a comment. Values may be
+# quoted. Leaving a digest empty means the build cannot verify a ROM it is
+# handed — it will say so rather than accept it.
+
+display_name    = Mega Man 7
+rom_file        = Mega Man 7 (USA).sfc
+# Every digest of the bare image (copier header stripped), so the Retro
+# catalog can take a submission's identity from this file rather than ask
+# the submitter to hash the ROM again. The build verifies on crc32/sha256.
+expected_crc32  = 2d947536
+expected_md5    = 301d8c4f1b5de2cd10b68686b17b281a
+expected_sha1   = 6e7c9c9dd397f771303ee4aec29d106b9f86c832
+expected_sha256 = a255fec32453739903a1954149f19bc9658f4a415600b44badf1d4e5e13a16f9
+rom_size        = 2097152
+mapping         = hirom
+region          = USA
+# What a mod package's [[target]] game_id must name to apply to this title
+# (snesrecomp/docs/MOD_PACKAGES.md). Stable across revisions on purpose.
+game_id         = megaman7-usa

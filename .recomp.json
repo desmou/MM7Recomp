@@ -1,0 +1,13 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Mega Man 7",
+  "system": "SNES",
+  "type": "recomp",
+  "toolchain": "snesrecomp",
+  "status": "exploring",
+  "project": "MegaMan7SNESRecomp",
+  "original": {
+    "region": "USA",
+    "sha1": "6e7c9c9dd397f771303ee4aec29d106b9f86c832"
+  }
+}
