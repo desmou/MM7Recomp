@@ -138,7 +138,9 @@ def main():
         fail(tail + [f"The recompiler stopped with code {code}."])
 
     build_dir = ROOT / "build"
-    if not (build_dir / "CMakeCache.txt").is_file():
+    # Both files, not only the cache: a configure that was cancelled part-way
+    # leaves CMakeCache.txt without build.ninja, and the build cannot start.
+    if not ((build_dir / "CMakeCache.txt").is_file() and (build_dir / "build.ninja").is_file()):
         progress(0.31, "Preparing the build")
         code, tail = run([cmake, "-S", str(ROOT), "-B", str(build_dir), "-G", "Ninja",
                           "-DCMAKE_BUILD_TYPE=Release"], lambda line: False)
