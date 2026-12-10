@@ -27,6 +27,7 @@
 
 #include "host_main.h"
 #include "game_rtl.h"
+#include "mm7_widescreen.h"
 #include "snesrecomp_rom_identity.h"  /* generated from rom_identity.txt */
 
 #ifndef __ANDROID__
@@ -56,6 +57,11 @@ static const SnesDesktopHostGame kGameHost = {
     /* Battery-backed SRAM shows the launcher's SAVES panel. Leave NULL for a
      * title without one. The path is exe-relative. */
     .sram_path           = "saves/save.srm",
+    /* Widescreen: the PPU renders genuine extra columns; src/mm7_widescreen.c
+     * owns the per-frame policy and the Mods-page settings. */
+    .native_widescreen   = 1,
+    .prepare_frame       = Mm7WidescreenPrepareFrame,
+    .widescreen_mod      = Mm7WidescreenMod,
 };
 
 #ifndef __ANDROID__
@@ -63,5 +69,6 @@ static const SnesDesktopHostGame kGameHost = {
 #endif
 int main(int argc, char **argv)
 {
+    Mm7WidescreenRegisterConfig();
     return snesrecomp_desktop_main(&kGameHost, argc, argv);
 }

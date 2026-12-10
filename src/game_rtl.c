@@ -35,6 +35,7 @@
 #include "game_rtl.h"
 
 #include "beam_frame_driver.h"
+#include "mm7_widescreen.h"
 
 void GameRunOneFrame(void)
 {
@@ -43,6 +44,7 @@ void GameRunOneFrame(void)
 
 void GameDrawPpuFrame(void)
 {
+    Mm7WidescreenApplyFramePolicy();
     snes_beam_frame_driver_draw_ppu_frame();
 }
 
