@@ -42,6 +42,8 @@ static const SnesMetatileProfile kMm7BackgroundProfile = {
   .paired_faces = NULL,
 };
 
+enum { kMm7HudOamSlots = 24, kMm7HudBandLines = 112 };
+
 /* Aspect and HUD choice; the on/off switch is the host's [Graphics]
  * Widescreen (g_config.widescreen). */
 static int s_aspect = SNES_WIDESCREEN_FIT;
@@ -83,7 +85,7 @@ static const SnesWidescreenMod kMod = {
   .package_id = "megaman7.widescreen",
   .feature_id = "widescreen",
   .context = NULL,
-  .hud_option = 0,
+  .hud_option = 1,
   .get = ws_get,
   .apply = ws_apply,
   .save = ws_save,
@@ -107,8 +109,17 @@ void Mm7WidescreenApplyFramePolicy(void) {
   /* Gate: show margins only where the stage stream proves itself against
    * the native picture. Title, menus, stage select and any screen this
    * profile does not describe stay pillarboxed at the authentic 4:3. */
-  if (WsShadowLayerActive(0))
-    PpuSetExtraSideSpace(g_ppu, g_ws_extra, g_ws_extra, 0);
-  else
+  if (!WsShadowLayerActive(0)) {
     PpuSetExtraSideSpace(g_ppu, 0, 0, 0);
+    return;
+  }
+  PpuSetExtraSideSpace(g_ppu, g_ws_extra, g_ws_extra, 0);
+  /* HUD: OAM slots 0-23 are the game's fixed HUD reserve (life bar in 0-7;
+   * 8-23 stay parked until weapon/boss bars need them); gameplay objects
+   * start at slot 24. Every HUD element hugs a screen edge, so the left half
+   * rides the left margin and the right half the right margin. */
+  if (s_hud_anchored) {
+    PpuSetWsHudOamBand(g_ppu, kMm7HudBandLines, 128, 129);
+    PpuSetWsHudOamShiftRange(g_ppu, 0, kMm7HudOamSlots);
+  }
 }
