@@ -156,27 +156,29 @@ void Mm7WidescreenPrepareFrame(int drawable_w, int drawable_h, int *frame_w, int
  * record flagged until the strip moves off it, so the native pass cannot
  * pop it back in at x=288; this matches a kill in the original game.
  *
- * Despawn: $C1:00F0 is the off-screen test enemy AI runs before JSL $C108DE
- * (delete): offscreen = (x - camX + $48) >= $190. Its two X immediates are
- * widened by K = S + 32 per side, past the spawn strip so a fresh spawn is
- * never culled on the next frame (P7). This routine is interpreted, which
- * fetches from the cartridge image, so the operands are rewritten there and
- * restored when widescreen is off. If a future regen compiles it to AOT code
- * the rewrite stops taking effect; re-check after promoting.
+ * Despawn: $C1:00F0 is the off-screen test objects run before JSL $C108DE
+ * (delete), with D = the object: offscreen = (x - camX + $48) >= $190. A
+ * pre-opcode hook on its CMP ($C1:00FC, A = x - camX + $48) widens the X
+ * window by K = S + 32 per side, past the spawn strip so a fresh spawn is
+ * never culled on the next frame (P7): (A + K) >= $190 + 2K. The cartridge
+ * image is not modified.
+ *
+ * Only the visible object pools are widened ($0C00..$1DC0: player shots,
+ * effects, projectiles, enemies). The class-2 stage controllers at $1E60+
+ * keep the 4:3 test: the game ends scripted scenes by letting a controller
+ * fall behind the camera and be deleted, and another controller waits for
+ * that. Kept alive by a wider window, the controller left behind after the
+ * opening Dr. Light scene never went away, so the scripted run that follows
+ * never ended and the player never got control (margins over ~130px).
  *
  * Kill switches: SNESRECOMP_WS_SPAWN=0, SNESRECOMP_WS_CULL=0. */
-typedef struct Mm7Imm16 {
-  uint32_t addr24;      /* address of the 16-bit immediate operand */
-  uint8_t opcode;       /* opcode byte preceding it, verified */
-  uint16_t original;
-  uint8_t scale;        /* multiplier applied to K */
-} Mm7Imm16;
-
-static const Mm7Imm16 kMm7CullImms[] = {
-  {0xC100FA, 0x69, 0x0048, 1},   /* ADC #$0048 (X keep-alive bias) */
-  {0xC100FD, 0xC9, 0x0190, 2},   /* CMP #$0190 (X keep-alive span) */
+enum {
+  kMm7CullCmpPc = 0xC100FC,          /* CMP #$0190 in the off-screen test */
+  kMm7CullSpan = 0x0190,
+  kMm7ObjectsFirst = 0x0C00,         /* first visible object pool */
 };
-enum { kMm7CullImmCount = sizeof(kMm7CullImms) / sizeof(kMm7CullImms[0]) };
+/* ADC #$0048 / CMP #$0190 at $C1:00F9, verified before hooking. */
+static const uint8_t kMm7CullCode[] = {0x69, 0x48, 0x00, 0xC9, 0x90, 0x01};
 
 enum {
   kMm7SpawnerPc = 0xC134AC,
@@ -187,8 +189,8 @@ enum {
   kMm7MaxTracked = 64,
 };
 
-static int s_cull_state;                /* 0 unchecked, 1 ok, -1 refused */
-static int s_cull_applied = -1;
+static int s_cull_state;                /* 0 unchecked, 1 hooked, -1 refused */
+static int s_cull_k;                    /* K for the hook; 0 = native test */
 static int s_spawn_lead;                /* S for the hook; 0 = native only */
 static int s_spawn_hooked;
 static int s_env_spawn_off = -1, s_env_cull_off = -1;
@@ -199,12 +201,24 @@ typedef struct Mm7Tracked { uint16_t rec, x; uint8_t held; } Mm7Tracked;
 static Mm7Tracked s_tracked[kMm7MaxTracked];
 static int s_tracked_count;
 
-static uint8_t *Mm7RomOperand(uint32_t addr24) {
+static const uint8_t *Mm7RomBytes(uint32_t addr24, uint32_t count) {
   /* HiROM: banks $C0-$FF map the image linearly. */
   if (!g_snes || !g_snes->cart || !g_snes->cart->rom) return NULL;
   uint32_t off = addr24 & 0x3FFFFF;
-  if (off < 1 || off + 2 > g_snes->cart->romImageSize) return NULL;
+  if (off + count > g_snes->cart->romImageSize) return NULL;
   return &g_snes->cart->rom[off];
+}
+
+/* Runs before CMP #$0190 with A = x - camX + $48 and D = the object. For a
+ * widened object, replace A by a value that makes the unmodified CMP give the
+ * widened answer; A is dead after the compare on both paths. */
+static void Mm7CullHook(CpuState *cpu, uint32_t pc24) {
+  (void)pc24;
+  const int K = s_cull_k;
+  if (K <= 0) return;
+  if (cpu->D < kMm7ObjectsFirst || cpu->D >= kMm7EnemyEnd) return;
+  const uint16_t biased = (uint16_t)(cpu->A + K);
+  cpu->A = biased >= (uint16_t)(kMm7CullSpan + 2 * K) ? 0xFFFF : 0x0000;
 }
 
 static int EnvOff(const char *name) {
@@ -372,32 +386,24 @@ static void Mm7ApplyObjectWindows(int margin) {
       fprintf(stderr, "[mm7-ws] could not hook the spawner; widescreen spawning disabled\n");
   }
 
-  /* Despawn: operand rewrite. */
-  if (s_cull_state == 0) {
-    s_cull_state = 1;
-    for (int i = 0; i < kMm7CullImmCount; i++) {
-      const Mm7Imm16 *p = &kMm7CullImms[i];
-      const uint8_t *b = Mm7RomOperand(p->addr24);
-      if (!b || b[-1] != p->opcode || (b[0] | (b[1] << 8)) != p->original) {
-        fprintf(stderr, "[mm7-ws] despawn operand $%06X not as expected; "
-                        "widescreen despawn widening disabled\n",
-                (unsigned)p->addr24);
-        s_cull_state = -1;
-        break;
-      }
+  /* Despawn: hook on the off-screen test's compare. */
+  const int K = (s_env_cull_off || !lead) ? 0 : lead + 32;
+  if (K > 0 && s_cull_state == 0) {
+    const uint8_t *code = Mm7RomBytes(kMm7CullCmpPc - 3, sizeof(kMm7CullCode));
+    if (!code || memcmp(code, kMm7CullCode, sizeof(kMm7CullCode)) != 0) {
+      fprintf(stderr, "[mm7-ws] off-screen test at $%06X not as expected; "
+                      "widescreen despawn widening disabled\n",
+              (unsigned)kMm7CullCmpPc);
+      s_cull_state = -1;
+    } else if (!interp_bridge_add_pre_opcode_hook(kMm7CullCmpPc, Mm7CullHook)) {
+      fprintf(stderr, "[mm7-ws] could not hook the off-screen test; "
+                      "widescreen despawn widening disabled\n");
+      s_cull_state = -1;
+    } else {
+      s_cull_state = 1;
     }
   }
-  if (s_cull_state < 0) return;
-  const int K = (s_env_cull_off || !lead) ? 0 : lead + 32;
-  if (K == s_cull_applied) return;
-  for (int i = 0; i < kMm7CullImmCount; i++) {
-    const Mm7Imm16 *p = &kMm7CullImms[i];
-    uint8_t *b = Mm7RomOperand(p->addr24);
-    uint16_t v = (uint16_t)(p->original + p->scale * K);
-    b[0] = (uint8_t)v;
-    b[1] = (uint8_t)(v >> 8);
-  }
-  s_cull_applied = K;
+  s_cull_k = s_cull_state > 0 ? K : 0;
 }
 
 /* Room edges ---------------------------------------------------------------
