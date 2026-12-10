@@ -20,11 +20,18 @@ is not affiliated with or endorsed by Capcom.
 - Boots and plays through the attract sequence, title screen and opening
   stage. Most game code currently runs through SNESRecomp's interpreter tier.
 - Widescreen (experimental): 16:9, 21:9 and 32:9 from the Mods page. Stage
-  backgrounds fill the margins from the stage's own level data, the HUD hugs
-  the screen edges, and enemies spawn and despawn beyond the wider view.
-  Screens the profile does not cover (title, menus, stage select) stay 4:3.
-  So far tested in the opening stage only. With widescreen off the game is
-  bit-identical to the unmodified recompilation.
+  backgrounds fill the margins from the stage's own level data, room walls
+  are reflected where the level ends, the HUD hugs the screen edges, and
+  enemies spawn and despawn beyond the wider view. Screens the level data
+  does not describe (title, menus, stage select, some transitions) stay 4:3.
+  With widescreen off the game is bit-identical to the unmodified
+  recompilation.
+  - Checked: the opening stage, and the start of all eight robot master
+    stages. Not yet checked: Wily stages, bosses, later sections.
+  - Known issues: in Turbo Man's stage the life bar is drawn twice with HUD
+    anchoring on (turn anchoring off on the Mods page as a workaround), and
+    some margins there show broken tiles where the stage animates its
+    tilemap.
 - Full-game validation: not done.
 
 ## Playing a release

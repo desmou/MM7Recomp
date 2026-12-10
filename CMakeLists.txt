@@ -42,6 +42,7 @@ add_executable(MegaMan7SNESRecomp
     src/host_contract.c
     src/game_rtl.c
     src/mm7_widescreen.c
+    src/mm7_background.c
     src/gen_stubs.c
 )
 

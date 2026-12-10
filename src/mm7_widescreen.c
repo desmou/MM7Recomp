@@ -1,4 +1,5 @@
 #include "mm7_widescreen.h"
+#include "mm7_background.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -381,13 +382,97 @@ static void Mm7ApplyObjectWindows(int margin) {
   s_cull_applied = K;
 }
 
+/* Room edges ---------------------------------------------------------------
+ *
+ * Stage layouts hold one byte per 256x256 screen; id 0 marks a cell with no
+ * screen in it (the defs it would index are some other screen's data). At a
+ * room wall the native view never shows such a cell, but the margins do.
+ * Following P2b in snesrecomp's docs/WIDESCREEN_PATTERNS.md, the authored
+ * canvas comes from the loaded layout: where a margin would reach an empty
+ * cell, the layer reflects about that wall, and objects beyond it are
+ * clipped. A layer whose native screen is itself empty shows nothing in the
+ * margins. Kill switch: SNESRECOMP_WS_ROOM_EDGES=0. */
+static int Mm7WorldScroll(int layer, int *wx, int *wy) {
+  const SnesMetatileStream *st = &kMm7BackgroundProfile.layers[layer];
+  /* Same alignment as the margin provider: 64x32 maps alias every 512/256. */
+  int x = Rd16(st->worldXAddr), y = Rd16(st->worldYAddr);
+  int dx = (g_ppu->hScroll[layer] - x) & 511, dy = (g_ppu->vScroll[layer] - y) & 255;
+  if (dx >= 256) dx -= 512;
+  if (dy >= 128) dy -= 256;
+  *wx = x + dx;
+  *wy = y + dy;
+  return *wx >= 0 && *wy >= 0;
+}
+
+static int Mm7LayoutCell(int layer, int row, int col) {
+  if (row < 0 || row > 31 || col < 0 || col > 31) return 0;
+  return g_ram[kMm7BackgroundProfile.layers[layer].layoutBase + row * 32 + col];
+}
+
+static void Mm7ApplyRoomEdges(void) {
+  static int off = -1;
+  if (off < 0) off = EnvOff("SNESRECOMP_WS_ROOM_EDGES");
+  const int extra = g_ws_extra;
+  if (off || extra <= 0) return;
+  for (int layer = 0; layer < 2; layer++) {
+    int wx, wy;
+    if (!Mm7WorldScroll(layer, &wx, &wy)) continue;
+    const int hs = g_ppu->hScroll[layer];
+    const int c0 = wx >> 8, c1 = (wx + 255) >> 8;
+    int slot = 0;
+    for (int row = wy >> 8; row <= (wy + 223) >> 8 && slot < kPpuWsWorldBands; row++, slot++) {
+      int y0 = row * 256 - wy, y1 = (row + 1) * 256 - wy;
+      if (y0 < 0) y0 = 0;
+      if (y1 > 224) y1 = 224;
+      if (y1 <= y0) continue;
+      const int void_left = !Mm7LayoutCell(layer, row, c0);
+      const int void_right = !Mm7LayoutCell(layer, row, c1);
+      int L = c0, R = c1;
+      if (void_left || void_right) {
+        /* The native view itself reaches an empty cell on this side (the
+         * game shows nothing there either): keep that margin empty. Native
+         * columns are never clipped, so a bound at the native edge clips the
+         * whole margin; the other side is bounded by its own room edge. */
+        while (!void_right && R < 31 && (R + 1) * 256 < wx + 256 + extra &&
+               Mm7LayoutCell(layer, row, R + 1)) R++;
+        while (!void_left && L > 0 && L * 256 > wx - extra &&
+               Mm7LayoutCell(layer, row, L - 1)) L--;
+        int left = void_left ? hs : hs + (L * 256 - wx);
+        int right = void_right ? hs + 256 : hs + ((R + 1) * 256 - wx);
+        if (!void_left && L * 256 <= wx - extra) left = hs < extra ? -1 : 0;
+        if (!void_right && (R + 1) * 256 >= wx + 256 + extra) right = 0xFFFF;
+        if (left < 0) continue;
+        PpuSetWidescreenLayerWorldClipBandSlot(g_ppu, (uint8_t)slot, (uint8_t)layer,
+            (uint8_t)y0, (uint8_t)y1, (uint8_t)layer, (uint16_t)left, (uint16_t)right);
+        continue;
+      }
+      while (L > 0 && L * 256 > wx - extra && Mm7LayoutCell(layer, row, L - 1)) L--;
+      while (R < 31 && (R + 1) * 256 < wx + 256 + extra && Mm7LayoutCell(layer, row, R + 1)) R++;
+      const int left_world = L * 256, right_world = (R + 1) * 256;
+      const int need_left = left_world > wx - extra;
+      const int need_right = right_world < wx + 256 + extra;
+      if (!need_left && !need_right) continue;
+      /* Bounds are in the PPU's own scroll space (10-bit hScroll). */
+      int left = need_left ? hs + (left_world - wx) : 0;
+      int right = need_right ? hs + (right_world - wx) : 0xFFFF;
+      /* An unneeded left bound of 0 must still sit beyond the margin, and a
+       * needed one cannot go below 0; skip the frame's band if either fails. */
+      if (left < 0 || (!need_left && hs < extra)) continue;
+      PpuSetWidescreenLayerWorldMirrorBandSlot(g_ppu, (uint8_t)slot, (uint8_t)layer,
+          (uint8_t)y0, (uint8_t)y1, (uint16_t)left, (uint16_t)right);
+      if (layer == 0)   /* objects past BG1's walls, measured against BG1 */
+        PpuSetWidescreenLayerWorldClipBandSlot(g_ppu, (uint8_t)slot, 4,
+            (uint8_t)y0, (uint8_t)y1, 0, (uint16_t)left, (uint16_t)right);
+    }
+  }
+}
+
 void Mm7WidescreenApplyFramePolicy(void) {
   /* Object windows follow the configured margin rather than the per-frame
    * gate: the guest decides spawns before we know which screen it draws. */
   Mm7ApplyObjectWindows(g_ws_active ? g_ws_extra : 0);
   if (!g_ws_active || !g_ppu || !g_snes) return;
-  SnesMetatileConfigureMargins(g_snes, g_ppu, g_ram, &kMm7BackgroundProfile,
-                               true, 0, false);
+  Mm7BackgroundConfigureMargins(g_snes, g_ppu, g_ram, &kMm7BackgroundProfile);
   /* Gate: show margins only where the stage stream proves itself against
    * the native picture. Title, menus, stage select and any screen this
    * profile does not describe stay pillarboxed at the authentic 4:3. */
@@ -396,6 +481,7 @@ void Mm7WidescreenApplyFramePolicy(void) {
     return;
   }
   PpuSetExtraSideSpace(g_ppu, g_ws_extra, g_ws_extra, 0);
+  Mm7ApplyRoomEdges();
   /* HUD: OAM slots 0-23 are the game's fixed HUD reserve (life bar in 0-7;
    * 8-23 stay parked until weapon/boss bars need them); gameplay objects
    * start at slot 24. Every HUD element hugs a screen edge, so the left half
