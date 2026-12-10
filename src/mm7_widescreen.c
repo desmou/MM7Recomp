@@ -106,6 +106,10 @@ void Mm7WidescreenPrepareFrame(int drawable_w, int drawable_h, int *frame_w, int
   *frame_h = 224;
   *frame_w = SnesWidescreenFrameWidth(&s, drawable_w, drawable_h, 256, 224,
                                       256 + 2 * kPpuMaxFrameExtra);
+  /* SNESRECOMP_WS_EXTRA=<px> pins the per-side margin for probes and CI
+   * (engine contract, ppu.h); it only applies while widescreen is enabled. */
+  int pinned = PpuWsExtraOverride();
+  if (s.enabled && pinned >= 0) *frame_w = 256 + 2 * pinned;
 }
 
 /* Object windows ----------------------------------------------------------
@@ -501,8 +505,13 @@ void Mm7WidescreenApplyFramePolicy(void) {
    * 8-23 stay parked until weapon/boss bars need them); gameplay objects
    * start at slot 24. Every HUD element hugs a screen edge, so the left half
    * rides the left margin and the right half the right margin. */
+  /* The PPU keeps the HUD band between frames, so turning anchoring off (the
+   * setting, or the stage guard) must clear it rather than just not set it. */
   if (s_hud_anchored && !Mm7HudAnchorUnsafe()) {
     PpuSetWsHudOamBand(g_ppu, kMm7HudBandLines, 128, 129);
     PpuSetWsHudOamShiftRange(g_ppu, 0, kMm7HudOamSlots);
+  } else {
+    PpuSetWsHudOamBand(g_ppu, 0, 0, 0);
+    PpuSetWsHudOamShiftRange(g_ppu, 0, 0);
   }
 }
