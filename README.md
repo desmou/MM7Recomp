@@ -85,6 +85,12 @@ Each environment variable turns off one widescreen behaviour when set to `0`. Th
 
 `SNESRECOMP_WS_EXTRA=<pixels>` fixes the width added to each side, whatever the window size: 43 is 16:9, 96 is 21:9 and 213 is 32:9.
 
+## Achievements
+
+The game can report achievements to RecompLauncher through [Recomp Achievements](https://github.com/elripalda/RecompAchievements). RecompLauncher sends the game a list of rules, and the game checks them against the game's memory once per frame. There is no achievement list for Mega Man 7 yet, so nothing unlocks today.
+
+Started without RecompLauncher, this does nothing. Loading a save state or rewinding marks the rest of the session as Casual, so those unlocks do not count on leaderboards. To turn the feature off completely, set the environment variable `MM7_ACHIEVEMENTS=0`.
+
 ## Controls
 
 | Super Nintendo button | Default keyboard | Controller |
@@ -134,6 +140,7 @@ cmake --build build -j
 | `src/gen/` | Generated C, never committed |
 | `snesrecomp/`, `recomp-ui/` | Pinned framework submodules |
 | `release/` | Release notes |
+| `src/mm7_achievements.c`, `third_party/rl-achievements` | Recomp Achievements hooks and the library they use |
 | `recomplauncher.json`, `scripts/launcher_*` | RecompLauncher profile, with its setup and start steps |
 | `.github/workflows/release.yml` | Builds and publishes the downloads |
 
