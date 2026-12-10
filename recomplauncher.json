@@ -1,0 +1,102 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "name": "Mega Man 7 Recomp",
+  "repo": "desmou/MM7Recomp",
+  "system": {"windows": {"version": "10"}},
+  "inputs": [
+    {
+      "id": "game",
+      "role": "game",
+      "label": "Mega Man 7 (USA) Super Nintendo ROM: .sfc, without a copier header",
+      "formats": [{"type": "file", "extensions": ["sfc", "smc"]}],
+      "dumps": [{"name": "USA", "size": 2097152, "crc32": "2d947536"}]
+    }
+  ],
+  "start": {
+    "program": ["scripts/launcher_play.cmd", "scripts/launcher_play.sh"],
+    "args": ["--rom", "{input:game}"]
+  },
+  "prepare": {
+    "program": ["scripts/launcher_prepare.cmd", "scripts/launcher_prepare.sh"],
+    "args": ["--game={input:game}"],
+    "label": "Build the game from your ROM",
+    "done": ["{install}/build/launcher-build.json"]
+  },
+  "saves": [
+    "{install}/build/saves",
+    "{install}/build/config.ini",
+    "{install}/build/keybinds.ini"
+  ],
+  "folders": {
+    "game": [{"path": "{install}/build"}],
+    "saves": [{"path": "{install}/build/saves"}],
+    "logs": [{"path": "{install}/build/logs"}]
+  },
+  "config": [
+    {
+      "id": "main",
+      "format": "ini",
+      "file": [{"path": "{install}/build/config.ini"}],
+      "new": {"Graphics/Widescreen": "0"},
+      "ensure": {
+        "MegaMan7/WidescreenAspect": "0",
+        "MegaMan7/WidescreenHudAnchored": "1"
+      }
+    }
+  ],
+  "settings": [
+    {
+      "id": "widescreen",
+      "label": "Widescreen",
+      "group": "Display",
+      "help": "Experimental. Shows more of each stage to the left and right.",
+      "choices": [
+        {"label": "Off (4:3)", "set": {"Graphics/Widescreen": "0"}},
+        {"label": "On", "set": {"Graphics/Widescreen": "1"}}
+      ],
+      "defaults": {"Graphics/Widescreen": "0"}
+    },
+    {
+      "id": "aspect",
+      "label": "Aspect ratio",
+      "group": "Display",
+      "help": "How wide the view is. Fit to screen follows the window or display.",
+      "when": {"Graphics/Widescreen": "1"},
+      "choices": [
+        {"label": "Fit to screen", "set": {"MegaMan7/WidescreenAspect": "0"}},
+        {"label": "16:9", "set": {"MegaMan7/WidescreenAspect": "1"}},
+        {"label": "21:9", "set": {"MegaMan7/WidescreenAspect": "2"}},
+        {"label": "32:9", "set": {"MegaMan7/WidescreenAspect": "3"}}
+      ],
+      "defaults": {"MegaMan7/WidescreenAspect": "0"}
+    },
+    {
+      "id": "hud",
+      "label": "HUD anchoring",
+      "group": "Display",
+      "help": "Edges moves the life, weapon and boss bars out to the sides of a wide view.",
+      "when": {"Graphics/Widescreen": "1"},
+      "choices": [
+        {"label": "Edges", "set": {"MegaMan7/WidescreenHudAnchored": "1"}},
+        {"label": "Center", "set": {"MegaMan7/WidescreenHudAnchored": "0"}}
+      ],
+      "defaults": {"MegaMan7/WidescreenHudAnchored": "1"}
+    },
+    {
+      "id": "window",
+      "label": "Window mode",
+      "group": "Display",
+      "help": "Fullscreen uses the whole display at its own resolution.",
+      "choices": [
+        {"label": "Windowed", "set": {"Graphics/Fullscreen": "0"}},
+        {"label": "Fullscreen", "set": {"Graphics/Fullscreen": "1"}}
+      ],
+      "defaults": {"Graphics/Fullscreen": "0"}
+    }
+  ],
+  "actions": [
+    {"id": "saves", "label": "Open save states", "open": "saves"},
+    {"id": "logs", "label": "Open logs", "open": "logs"}
+  ]
+}

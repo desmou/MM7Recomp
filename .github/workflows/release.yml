@@ -72,7 +72,7 @@ permissions:
 
 env:
   EXE_NAME: MegaMan7SNESRecomp
-  ZIP_PREFIX: mega-man-7
+  ZIP_PREFIX: Mega-Man-7-Recomp
 
 jobs:
   preflight:
@@ -278,7 +278,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ env.ZIP_PREFIX }}-${{ matrix.artifact }}
-          path: dist/${{ env.ZIP_PREFIX }}-*-${{ matrix.artifact }}.zip
+          path: dist/${{ env.ZIP_PREFIX }}-*.zip
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
@@ -336,33 +336,45 @@ jobs:
           fi
 
       - name: Release notes
+        id: notes
         env:
           TAG: ${{ needs.preflight.outputs.tag }}
+          VERSION: ${{ needs.preflight.outputs.version }}
         run: |
           set -euo pipefail
           # From rom_identity.txt, not a copy baked into this workflow.
           ROM_FILE="$(python3 snesrecomp/tools/rom_identity.py rom_identity.txt --get rom_file)"
           ROM_SHA256="$(python3 snesrecomp/tools/rom_identity.py rom_identity.txt --get expected_sha256)"
+          # The written notes for this version, when the repo has them: their
+          # first heading is the release title and the rest is the body.
+          WRITTEN="release/notes-${VERSION}.md"
+          TITLE="Mega Man 7 Recomp ${TAG}"
           {
-            echo "Mega Man 7 ${TAG} — setup packs"
+            if [[ -f "${WRITTEN}" ]]; then
+              HEADING="$(head -n 1 "${WRITTEN}" | sed 's/^# *//')"
+              if [[ -n "${HEADING}" ]]; then TITLE="${HEADING}"; fi
+              tail -n +2 "${WRITTEN}" | sed '1{/^$/d}'
+              echo
+            fi
+            echo '## Build details'
             echo
-            echo "These packs do not contain the game. Each holds a setup program, the"
-            echo "recompiler and the source; on first run it takes your own copy of"
-            echo "${ROM_FILE} (SHA-256 ${ROM_SHA256}), recompiles it locally, and builds"
-            echo "the playable game. No ROM data is included or downloaded."
+            echo "These downloads do not contain the game. Each holds a setup program, the"
+            echo "recompiler and the source. Setup takes your own copy of ${ROM_FILE}"
+            echo "(SHA-256 \`${ROM_SHA256}\`), recompiles it locally and builds the"
+            echo "playable game. No ROM data is included or downloaded."
             echo
             if [[ "${{ inputs.embed_toolchain }}" != "false" ]]; then
-              echo "The portable build tools (cmake-clang-v1) are embedded in every pack."
+              echo "The portable build tools (cmake-clang-v1) are embedded in every download."
             else
               echo "The portable build tools (cmake-clang-v1) are downloaded on first run."
             fi
-            echo
-            echo '### Framework revisions'
             echo
             echo '```'
             bash snesrecomp/tools/ci/record_pins.sh
             echo '```'
           } > notes.md
+          echo "title=${TITLE}" >>"$GITHUB_OUTPUT"
+          echo "title: ${TITLE}"
           cat notes.md
 
       - name: Publish release
@@ -370,7 +382,7 @@ jobs:
         with:
           tag_name: ${{ needs.preflight.outputs.tag }}
           target_commitish: ${{ github.sha }}
-          name: "Mega Man 7 ${{ needs.preflight.outputs.tag }}"
+          name: ${{ steps.notes.outputs.title }}
           body_path: notes.md
           files: |
             dist/${{ env.ZIP_PREFIX }}-*.zip

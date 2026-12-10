@@ -16,7 +16,9 @@
 # the cmake-clang-v1 pack named by RETCOMM_TOOLCHAIN_DIR into the zip so the
 # player downloads nothing.
 #
-# Writes: dist/mega-man-7-<VERSION>-<platform-tag>.zip
+# Writes: dist/Mega-Man-7-Recomp-v<VERSION>-<Platform>-<arch>.zip, the same
+# pattern as the sibling Command Mission Recomp downloads. The folder inside
+# the zip keeps the packager's own name.
 set -euo pipefail
 
 # A silent exit is the worst outcome a packaging step can have: the first
@@ -58,14 +60,30 @@ ROM_CRC32="$(python3 "$IDENTITY_TOOL" rom_identity.txt --get expected_crc32)"
 # mods/ is the catalog the build stages beside the executable, and the package
 # a netplay host transfers to a guest. Add --runtime-dir <name> for any other
 # directory the game loads exe-relative (translations, ...).
-exec bash "$IMPL" \
+ZIP_PREFIX="Mega-Man-7-Recomp"
+bash "$IMPL" \
   --runtime-dir mods \
   --build-dir "$BUILD_DIR" \
   --artifact "$PLATFORM" \
   --exe-name MegaMan7SNESRecomp \
-  --zip-prefix mega-man-7 \
+  --zip-prefix "$ZIP_PREFIX" \
   --display-name "Mega Man 7" \
   --rom-hint "$ROM_FILE" \
   --rom-sha256 "$ROM_SHA256" \
   --rom-crc32 "$ROM_CRC32" \
   "${EXTRA[@]+"${EXTRA[@]}"}"
+
+# The packager names the zip <prefix>-<version>-<platform>. Publish it as
+# <prefix>-v<version>-<Platform>-<arch>: launchers pick a download by the
+# system and processor words in its name.
+VERSION="${RELEASE_VERSION:-$(tr -d '[:space:]' < VERSION)}"
+case "$PLATFORM" in
+  windows-*) PRETTY="Windows-${PLATFORM#windows-}" ;;
+  linux-*)   PRETTY="Linux-${PLATFORM#linux-}" ;;
+  macos-*)   PRETTY="macOS-${PLATFORM#macos-}" ;;
+  *)         PRETTY="$PLATFORM" ;;
+esac
+FROM="dist/${ZIP_PREFIX}-${VERSION}-${PLATFORM}.zip"
+TO="dist/${ZIP_PREFIX}-v${VERSION}-${PRETTY}.zip"
+mv -f "$FROM" "$TO"
+echo "Release download: $TO"

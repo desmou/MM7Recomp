@@ -4,7 +4,7 @@
 [![Latest release](https://img.shields.io/github/v/release/desmou/MM7Recomp?label=release&color=blue)](https://github.com/desmou/MM7Recomp/releases/latest)
 [![PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm--Noncommercial--1.0.0-blue)](LICENSE)
 
-**Mega Man 7** for Super Nintendo runs natively on PC using a copy you build from your own ROM, with optional widescreen. Windows x64 and Linux x64 are supported. [Download the latest release](https://github.com/desmou/MM7Recomp/releases/latest) · [1.1.0 release notes](release/notes-1.1.0.md)
+**Mega Man 7** for Super Nintendo runs natively on PC using a copy you build from your own ROM, with optional widescreen. Windows x64 and Linux x64 are supported. [Download the latest release](https://github.com/desmou/MM7Recomp/releases/latest) · [1.1.1 release notes](release/notes-1.1.1.md)
 
 > **Mega Man 7 (USA) ROM required.** Use `Mega Man 7 (USA).sfc`, 2,097,152 bytes, CRC32 `2d947536`. The downloads contain no game data and no code generated from it. Setup builds the game on your computer from your own copy.
 
@@ -21,6 +21,8 @@ A 64-bit Intel or AMD PC running Windows 10 or later, or Linux, with a writable 
 3. Choose **Generate & rebuild**. The launcher builds the game from your ROM, which takes a few minutes, and then starts it.
 
 The playable game is written to the `build` folder. Start it from there afterwards.
+
+**Using RecompLauncher.** Extract the ZIP for your system to a library folder, keeping `recomplauncher.json` beside **MegaMan7SNESRecomp**. In RecompLauncher, enable **Settings → Developers → Developer tools**, then choose **Add a build** and select that folder. In Easy Setup, choose your ROM and start the build. Play opens the game directly, and the game page offers Widescreen, Aspect ratio, HUD anchoring and Window mode. RecompLauncher can back up `build/saves`, `build/config.ini` and `build/keybinds.ini`.
 
 ### 2. Turn on widescreen (optional)
 
@@ -104,6 +106,7 @@ Rebind the keyboard in `build/keybinds.ini` and the controller in the `[GamepadM
 - Checkpoints, boss fights and the Wily stages were checked at 16:9 only.
 - Turbo Man's stage is mostly shown at 4:3, because the stage redraws its own background and the margins can't be filled reliably. Its life bar stays at the original position there.
 - Wider views keep more enemies alive at once. At 32:9 the stage openings peaked at 12 of the game's 16 enemy slots. In a crowded room the game may skip spawning an extra enemy.
+- RecompLauncher setup has been tested by running its setup and start steps directly on Windows. It has not yet been tested inside RecompLauncher or on Linux.
 - The Linux download has been built but not played. macOS downloads will follow once they have been tested on a Mac.
 - Most game code currently runs through SNESRecomp's interpreter.
 
@@ -129,6 +132,7 @@ cmake --build build -j
 | `src/gen/` | Generated C, never committed |
 | `snesrecomp/`, `recomp-ui/` | Pinned framework submodules |
 | `release/` | Release notes |
+| `recomplauncher.json`, `scripts/launcher_*` | RecompLauncher profile, with its setup and start steps |
 | `.github/workflows/release.yml` | Builds and publishes the downloads |
 
 ## Contributing
