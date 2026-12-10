@@ -100,6 +100,10 @@ static const SnesWidescreenMod kMod = {
 
 const struct SnesWidescreenMod *Mm7WidescreenMod(void) { return &kMod; }
 
+void Mm7WidescreenAfterConfig(void) {
+  if (!ConfigHasWidescreen()) g_config.widescreen = false;
+}
+
 void Mm7WidescreenPrepareFrame(int drawable_w, int drawable_h, int *frame_w, int *frame_h) {
   SnesWidescreenSettings s;
   ws_get(NULL, &s);

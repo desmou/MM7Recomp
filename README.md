@@ -23,8 +23,8 @@ is not affiliated with or endorsed by Capcom.
 
 ## Widescreen (experimental)
 
-Turn it on from the launcher's **Mods** page: enable **Widescreen**, then
-choose the *Aspect ratio* (Fit to screen, 16:9, 21:9 or 32:9).
+Widescreen is off by default. Turn it on from the launcher's **Mods** page:
+enable **Widescreen**, then choose the *Aspect ratio* (Fit to screen, 16:9, 21:9 or 32:9).
 
 - Stage backgrounds fill the margins from the stage's own level data, so the
   extra view shows what is really there. Where a room ends, the margin shows

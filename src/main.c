@@ -62,6 +62,7 @@ static const SnesDesktopHostGame kGameHost = {
     .native_widescreen   = 1,
     .prepare_frame       = Mm7WidescreenPrepareFrame,
     .widescreen_mod      = Mm7WidescreenMod,
+    .after_config        = Mm7WidescreenAfterConfig,
 };
 
 #ifndef __ANDROID__
