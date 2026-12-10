@@ -31,6 +31,7 @@
 # lean zip that fetches the pack on demand (Linux pack ~800 MB, Windows
 # ~200 MB, macOS ~90 MB).
 
+# Run it from the Actions tab: Release > Run workflow.
 name: Release
 
 on:
