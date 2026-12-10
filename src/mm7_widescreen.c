@@ -1,6 +1,7 @@
 #include "mm7_widescreen.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "config.h"          /* g_config, ConfigSetBindings */
@@ -10,7 +11,11 @@
 #include "common_rtl.h"         /* g_ram, g_ppu */
 #include "common_cpu_infra.h"   /* g_snes */
 #include "snes/metatile_background.h"
+#include "cpu_state.h"
+#include "snes/cart.h"
+#include "snes/interp_bridge.h"
 #include "snes/ppu.h"
+#include "snes/snes.h"
 #include "snes/ws_shadow.h"
 
 /* Mega Man 7 stage background streams, measured from save-state dumps and
@@ -102,7 +107,284 @@ void Mm7WidescreenPrepareFrame(int drawable_w, int drawable_h, int *frame_w, int
                                       256 + 2 * kPpuMaxFrameExtra);
 }
 
+/* Object windows ----------------------------------------------------------
+ *
+ * Mega Man 7 creates objects from per-stage spawn records and deletes enemies
+ * when they leave a window around the camera. Both windows are sized for the
+ * 256-pixel view, so in widescreen enemies would pop in and vanish inside the
+ * visible margins.
+ *
+ * Records live in WRAM bank $7E, 8 bytes each:
+ *   +0 spawned flag  +1 class  +2 type  +3 subtype  +4 X  +6 Y
+ * Class picks the slot pool ($C1:080B): 0 -> $16C0, 1 -> $10C0,
+ * 2 -> $1E60 (16-byte stage controllers: camera locks, section logic),
+ * 3 -> $19C0..$1DC0 (64-byte enemies). $F000 + 2*col gives each 32px
+ * column's record range; $F300/$F200 list the records of each 32px row.
+ *
+ * Spawner $C1:34AC, called once per gameplay frame: when the camera
+ * ($1DC5/$1DC8) crosses a 32px step against last frame's ($1DDF/$1DE1), it
+ * spawns the column at step+$120 (right) or step-$20 (left), filtered to
+ * Y in [stepY-$20, +$140); then the row at stepY+$100 (down) or stepY-$20
+ * (up), filtered to X in [step-$20, +$160). Native window: [step-32, step+320).
+ *
+ * Widening (P9/P10 in snesrecomp's docs/WIDESCREEN_PATTERNS.md): a
+ * pre-opcode hook at $C1:34AC runs a second pass first, mirroring the same
+ * events over the extra strip of S px (margin rounded up to 32) on each
+ * side, and admits only class-3 enemy records. Controllers and everything
+ * else still fire from the unmodified native pass, at the 4:3 anchor; enemies
+ * this pass already created are flagged, so the native pass skips them.
+ * An enemy destroyed while its record is still in the extra strip keeps its
+ * record flagged until the strip moves off it, so the native pass cannot
+ * pop it back in at x=288; this matches a kill in the original game.
+ *
+ * Despawn: $C1:00F0 is the off-screen test enemy AI runs before JSL $C108DE
+ * (delete): offscreen = (x - camX + $48) >= $190. Its two X immediates are
+ * widened by K = S + 32 per side, past the spawn strip so a fresh spawn is
+ * never culled on the next frame (P7). This routine is interpreted, which
+ * fetches from the cartridge image, so the operands are rewritten there and
+ * restored when widescreen is off. If a future regen compiles it to AOT code
+ * the rewrite stops taking effect; re-check after promoting.
+ *
+ * Kill switches: SNESRECOMP_WS_SPAWN=0, SNESRECOMP_WS_CULL=0. */
+typedef struct Mm7Imm16 {
+  uint32_t addr24;      /* address of the 16-bit immediate operand */
+  uint8_t opcode;       /* opcode byte preceding it, verified */
+  uint16_t original;
+  uint8_t scale;        /* multiplier applied to K */
+} Mm7Imm16;
+
+static const Mm7Imm16 kMm7CullImms[] = {
+  {0xC100FA, 0x69, 0x0048, 1},   /* ADC #$0048 (X keep-alive bias) */
+  {0xC100FD, 0xC9, 0x0190, 2},   /* CMP #$0190 (X keep-alive span) */
+};
+enum { kMm7CullImmCount = sizeof(kMm7CullImms) / sizeof(kMm7CullImms[0]) };
+
+enum {
+  kMm7SpawnerPc = 0xC134AC,
+  kMm7CamX = 0x1DC5, kMm7CamY = 0x1DC8,
+  kMm7PrevCamX = 0x1DDF, kMm7PrevCamY = 0x1DE1,
+  kMm7EnemyFirst = 0x19C0, kMm7EnemyEnd = 0x1DC0, kMm7EnemyStride = 0x40,
+  kMm7EnemyClass = 3,
+  kMm7MaxTracked = 64,
+};
+
+static int s_cull_state;                /* 0 unchecked, 1 ok, -1 refused */
+static int s_cull_applied = -1;
+static int s_spawn_lead;                /* S for the hook; 0 = native only */
+static int s_spawn_hooked;
+static int s_env_spawn_off = -1, s_env_cull_off = -1;
+static uint32_t s_frame_counter, s_last_hook_frame;
+static int s_last_hook_step = -1;
+
+typedef struct Mm7Tracked { uint16_t rec, x; uint8_t held; } Mm7Tracked;
+static Mm7Tracked s_tracked[kMm7MaxTracked];
+static int s_tracked_count;
+
+static uint8_t *Mm7RomOperand(uint32_t addr24) {
+  /* HiROM: banks $C0-$FF map the image linearly. */
+  if (!g_snes || !g_snes->cart || !g_snes->cart->rom) return NULL;
+  uint32_t off = addr24 & 0x3FFFFF;
+  if (off < 1 || off + 2 > g_snes->cart->romImageSize) return NULL;
+  return &g_snes->cart->rom[off];
+}
+
+static int EnvOff(const char *name) {
+  const char *e = getenv(name);
+  return e && e[0] == '0';
+}
+
+static inline int Rd16(uint32_t a) { return g_ram[a] | (g_ram[a + 1] << 8); }
+static inline void Wr16(uint32_t a, int v) {
+  g_ram[a] = (uint8_t)v;
+  g_ram[a + 1] = (uint8_t)(v >> 8);
+}
+
+/* Native X window for the current camera step: [lo, hi). */
+static void Mm7NativeWindowX(int cam_x, int *lo, int *hi) {
+  int step = cam_x & ~31;
+  *lo = step - 32;
+  *hi = step + 320;
+}
+
+static int Mm7InStrip(int x, int cam_x, int lead) {
+  int lo, hi;
+  Mm7NativeWindowX(cam_x, &lo, &hi);
+  return (x >= lo - lead && x < lo) || (x >= hi && x < hi + lead);
+}
+
+static void Mm7Track(uint16_t rec, uint16_t x) {
+  if (s_tracked_count < kMm7MaxTracked)
+    s_tracked[s_tracked_count++] = (Mm7Tracked){rec, x, 0};
+}
+
+static void Mm7ReleaseAllHeld(void) {
+  for (int i = 0; i < s_tracked_count; i++)
+    if (s_tracked[i].held) g_ram[s_tracked[i].rec] = 0;
+  s_tracked_count = 0;
+}
+
+/* Spawn one record exactly as $C1:35D7 does for a class-3 record. */
+static void Mm7SpawnEnemyRecord(uint16_t rec) {
+  if (g_ram[rec] != 0 || g_ram[rec + 1] != kMm7EnemyClass) return;
+  for (uint32_t s = kMm7EnemyFirst; s < kMm7EnemyEnd; s += kMm7EnemyStride) {
+    if (Rd16(s) != 0) continue;
+    g_ram[rec] = 1;
+    g_ram[s] = (uint8_t)(g_ram[s] + 1);
+    g_ram[s + 0x0A] = g_ram[rec + 2];
+    g_ram[s + 0x0B] = g_ram[rec + 3];
+    Wr16(s + 0x05, Rd16(rec + 4));
+    Wr16(s + 0x08, Rd16(rec + 6));
+    Wr16(s + 0x0C, rec);
+    Mm7Track(rec, (uint16_t)Rd16(rec + 4));
+    return;
+  }
+}
+
+/* Records of the 32px column starting at col_x, Y-filtered like the
+ * native column pass. */
+static void Mm7SpawnColumn(int col_x, int cam_y) {
+  if (col_x < 0 || (col_x & 0xE000)) return;
+  int ylo = cam_y - 32, yspan = 0x120;
+  if (ylo < 0) { ylo = 0; yspan = 0x100; }
+  ylo &= ~31;
+  uint32_t idx = 0xF000 + ((uint32_t)col_x >> 4);
+  int rec = Rd16(idx), end = Rd16(idx + 2);
+  for (int guard = 0; rec != end && guard < 256; rec += 8, guard++) {
+    if (rec < 0x2000 || rec > 0xFFF8) return;
+    int d = Rd16(rec + 6) - ylo;
+    if (d >= 0 && (d & ~31) <= yspan) Mm7SpawnEnemyRecord((uint16_t)rec);
+  }
+}
+
+/* Records of the 32px row starting at row_y whose X lies in the extra
+ * strips beside the native row range. */
+static void Mm7SpawnRowStrips(int row_y, int cam_x, int lead) {
+  if (row_y < 0 || (row_y & 0xE000)) return;
+  int base = cam_x - 32, span = 0x160;
+  if (base < 0) { base = 0; span = 0x140; }
+  base &= ~31;
+  uint32_t r = 0xF300 + ((uint32_t)row_y >> 5);
+  int first = g_ram[r], count = (g_ram[r + 1] - first) & 0xFF;
+  for (int i = 0; i < count; i++) {
+    int rec = (Rd16(0xF200 + 2 * (first + i)) + 0xF500) & 0xFFFF;
+    if (rec < 0x2000 || rec > 0xFFF8) continue;
+    int x = Rd16(rec + 4);
+    if ((x >= base - lead && x < base) || (x >= base + span && x < base + span + lead))
+      Mm7SpawnEnemyRecord((uint16_t)rec);
+  }
+}
+
+static void Mm7SpawnerHook(CpuState *cpu, uint32_t pc24) {
+  (void)cpu; (void)pc24;
+  const int S = s_spawn_lead;
+  if (S <= 0) return;
+  const int cam_x = Rd16(kMm7CamX), cam_y = Rd16(kMm7CamY);
+  const int prev_x = Rd16(kMm7PrevCamX), prev_y = Rd16(kMm7PrevCamY);
+  const int step = cam_x & ~31;
+
+  /* A gap in calls (menu, boss intro, stage load) or a camera jump means the
+   * record table may have been rebuilt: forget what we spawned and fill the
+   * strips afresh, as the game itself does when it repopulates. */
+  int fresh = s_last_hook_step < 0 || s_frame_counter - s_last_hook_frame > 2 ||
+              abs(step - s_last_hook_step) > 64;
+  s_last_hook_frame = s_frame_counter;
+  s_last_hook_step = step;
+  if (fresh) {
+    s_tracked_count = 0;   /* table may be new: do not touch its flags */
+    int lo, hi;
+    Mm7NativeWindowX(cam_x, &lo, &hi);
+    for (int c = lo - S; c < lo; c += 32) Mm7SpawnColumn(c, cam_y);
+    for (int c = hi; c < hi + S; c += 32) Mm7SpawnColumn(c, cam_y);
+    return;
+  }
+
+  /* Enemies we created: hold the record of one destroyed inside the strip;
+   * release it once the strip has moved off it. */
+  for (int i = 0; i < s_tracked_count;) {
+    Mm7Tracked *t = &s_tracked[i];
+    int in_strip = Mm7InStrip(t->x, cam_x, S);
+    if (t->held) {
+      if (!in_strip) {
+        g_ram[t->rec] = 0;
+        *t = s_tracked[--s_tracked_count];
+        continue;
+      }
+    } else if (g_ram[t->rec] == 0) {
+      if (in_strip) {
+        g_ram[t->rec] = 1;
+        t->held = 1;
+      } else {
+        *t = s_tracked[--s_tracked_count];
+        continue;
+      }
+    }
+    i++;
+  }
+
+  if ((step) != (prev_x & ~31)) {
+    /* The column the strip's outer edge just reached, per direction. */
+    if (prev_x < cam_x) Mm7SpawnColumn(step + 0x120 + S, cam_y);
+    else Mm7SpawnColumn(step - 0x20 - S, cam_y);
+  }
+  if ((cam_y & ~31) != (prev_y & ~31)) {
+    int row = prev_y < cam_y ? (cam_y & ~31) + 0x100 : (cam_y & ~31) - 0x20;
+    Mm7SpawnRowStrips(row, cam_x, S);
+  }
+}
+
+static void Mm7ApplyObjectWindows(int margin) {
+  if (s_env_spawn_off < 0) {
+    s_env_spawn_off = EnvOff("SNESRECOMP_WS_SPAWN");
+    s_env_cull_off = EnvOff("SNESRECOMP_WS_CULL");
+  }
+  s_frame_counter++;
+  const int lead = margin > 0 ? (margin + 31) & ~31 : 0;
+
+  /* Spawn: dual pass through the hook. */
+  const int S = s_env_spawn_off ? 0 : lead;
+  if (S != s_spawn_lead) {
+    if (S == 0) Mm7ReleaseAllHeld();
+    s_last_hook_step = -1;
+    s_spawn_lead = S;
+  }
+  if (S > 0 && !s_spawn_hooked) {
+    s_spawn_hooked = interp_bridge_add_pre_opcode_hook(kMm7SpawnerPc, Mm7SpawnerHook) ? 1 : -1;
+    if (s_spawn_hooked < 0)
+      fprintf(stderr, "[mm7-ws] could not hook the spawner; widescreen spawning disabled\n");
+  }
+
+  /* Despawn: operand rewrite. */
+  if (s_cull_state == 0) {
+    s_cull_state = 1;
+    for (int i = 0; i < kMm7CullImmCount; i++) {
+      const Mm7Imm16 *p = &kMm7CullImms[i];
+      const uint8_t *b = Mm7RomOperand(p->addr24);
+      if (!b || b[-1] != p->opcode || (b[0] | (b[1] << 8)) != p->original) {
+        fprintf(stderr, "[mm7-ws] despawn operand $%06X not as expected; "
+                        "widescreen despawn widening disabled\n",
+                (unsigned)p->addr24);
+        s_cull_state = -1;
+        break;
+      }
+    }
+  }
+  if (s_cull_state < 0) return;
+  const int K = (s_env_cull_off || !lead) ? 0 : lead + 32;
+  if (K == s_cull_applied) return;
+  for (int i = 0; i < kMm7CullImmCount; i++) {
+    const Mm7Imm16 *p = &kMm7CullImms[i];
+    uint8_t *b = Mm7RomOperand(p->addr24);
+    uint16_t v = (uint16_t)(p->original + p->scale * K);
+    b[0] = (uint8_t)v;
+    b[1] = (uint8_t)(v >> 8);
+  }
+  s_cull_applied = K;
+}
+
 void Mm7WidescreenApplyFramePolicy(void) {
+  /* Object windows follow the configured margin rather than the per-frame
+   * gate: the guest decides spawns before we know which screen it draws. */
+  Mm7ApplyObjectWindows(g_ws_active ? g_ws_extra : 0);
   if (!g_ws_active || !g_ppu || !g_snes) return;
   SnesMetatileConfigureMargins(g_snes, g_ppu, g_ram, &kMm7BackgroundProfile,
                                true, 0, false);

@@ -6,7 +6,7 @@ An unofficial native recompilation of **Mega Man 7** (SNES, USA), built on
 
 This is a fork of [omegakatana92/Mega-Man-7-Recomp](https://github.com/omegakatana92/Mega-Man-7-Recomp),
 the original Mega Man 7 port. This fork moves the project onto the current
-SNESRecomp title layout and is working toward optional widescreen support.
+SNESRecomp title layout and adds optional widescreen support.
 
 > **You must supply your own legally obtained Mega Man 7 (USA) ROM.** No ROM
 > data, and no code generated from it, is distributed in this repository or in
@@ -19,7 +19,12 @@ is not affiliated with or endorsed by Capcom.
 
 - Boots and plays through the attract sequence, title screen and opening
   stage. Most game code currently runs through SNESRecomp's interpreter tier.
-- Widescreen: in progress (not yet available).
+- Widescreen (experimental): 16:9, 21:9 and 32:9 from the Mods page. Stage
+  backgrounds fill the margins from the stage's own level data, the HUD hugs
+  the screen edges, and enemies spawn and despawn beyond the wider view.
+  Screens the profile does not cover (title, menus, stage select) stay 4:3.
+  So far tested in the opening stage only. With widescreen off the game is
+  bit-identical to the unmodified recompilation.
 - Full-game validation: not done.
 
 ## Playing a release
