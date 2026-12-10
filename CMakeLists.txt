@@ -43,6 +43,7 @@ add_executable(MegaMan7SNESRecomp
     src/game_rtl.c
     src/mm7_widescreen.c
     src/mm7_background.c
+    src/mm7_achievements.c
     src/gen_stubs.c
 )
 
@@ -93,6 +94,16 @@ target_compile_definitions(MegaMan7SNESRecomp PRIVATE
     SNES_GAME_TITLE="Mega Man 7"
 )
 snesrecomp_target_sdl(MegaMan7SNESRecomp)
+
+# Recomp Achievements for RecompLauncher: rules on console memory, checked
+# once per frame (src/mm7_achievements.c). The library does nothing unless
+# RecompLauncher started the game.
+option(MM7_ACHIEVEMENTS "Report achievements to RecompLauncher" ON)
+if(MM7_ACHIEVEMENTS)
+    add_subdirectory(third_party/rl-achievements/sdk EXCLUDE_FROM_ALL)
+    target_link_libraries(MegaMan7SNESRecomp PRIVATE rl_achievements)
+    target_compile_definitions(MegaMan7SNESRecomp PRIVATE MM7_ACHIEVEMENTS=1)
+endif()
 
 # The desktop host: launcher flow, ROM resolution, config.ini + [KeyMap],
 # window + SDL/OpenGL presenters, audio, gamepads, the save-state browser and

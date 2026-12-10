@@ -35,11 +35,13 @@
 #include "game_rtl.h"
 
 #include "beam_frame_driver.h"
+#include "mm7_achievements.h"
 #include "mm7_widescreen.h"
 
 void GameRunOneFrame(void)
 {
     snes_beam_frame_driver_run_frame();
+    Mm7AchievementsFrame();
 }
 
 void GameDrawPpuFrame(void)
@@ -67,7 +69,7 @@ const RtlGameInfo kGameInfo = {
     .hardware_reset = &GameSessionReset,
     .state_save_extra = &snes_beam_frame_driver_state_save,
     .state_load_extra = &snes_beam_frame_driver_state_load,
-    .on_state_loaded = &snes_beam_frame_driver_state_loaded,
+    .on_state_loaded = &Mm7AchievementsStateLoaded,
     .snapshot_guard_identity = &snes_beam_frame_driver_state_identity,
     .snapshot_preflight = &snes_beam_frame_driver_state_preflight,
 };
