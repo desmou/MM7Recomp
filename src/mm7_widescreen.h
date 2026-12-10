@@ -17,9 +17,9 @@ void Mm7WidescreenRegisterConfig(void);
 
 const struct SnesWidescreenMod *Mm7WidescreenMod(void);
 
-/* SnesDesktopHostGame.after_config: widescreen is experimental, so a
- * config.ini that does not mention it starts at 4:3 (the host would
- * otherwise turn it on for a native-widescreen title). */
+/* SnesDesktopHostGame.after_config: widescreen is experimental, so a fresh
+ * install starts at 4:3 (the host's first-run config.ini turns it on for a
+ * native-widescreen title). */
 void Mm7WidescreenAfterConfig(void);
 
 /* SnesDesktopHostGame.prepare_frame */

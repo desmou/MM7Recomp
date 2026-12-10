@@ -51,8 +51,11 @@ static const SnesMetatileProfile kMm7BackgroundProfile = {
 enum { kMm7HudOamSlots = 24, kMm7HudBandLines = 112 };
 
 /* Aspect and HUD choice; the on/off switch is the host's [Graphics]
- * Widescreen (g_config.widescreen). */
-static int s_aspect = SNES_WIDESCREEN_FIT;
+ * Widescreen (g_config.widescreen). kMm7AspectUnset marks a config.ini this
+ * game has never saved (no [MegaMan7] section); Mm7WidescreenAfterConfig
+ * resolves it. */
+enum { kMm7AspectUnset = -1 };
+static int s_aspect = kMm7AspectUnset;
 static int s_hud_anchored = 1;
 
 static const SnesConfigBinding kBindings[] = {
@@ -101,7 +104,14 @@ static const SnesWidescreenMod kMod = {
 const struct SnesWidescreenMod *Mm7WidescreenMod(void) { return &kMod; }
 
 void Mm7WidescreenAfterConfig(void) {
-  if (!ConfigHasWidescreen()) g_config.widescreen = false;
+  /* The host's first-run config.ini says Widescreen = 1 for every
+   * native-widescreen title, so the key alone cannot tell a player's choice
+   * from that template. A file without our [MegaMan7] settings has never
+   * been saved by this game: start it at 4:3. Saving from the launcher
+   * writes the section, and from then on the player's setting stands. */
+  if (!ConfigHasWidescreen() || s_aspect == kMm7AspectUnset)
+    g_config.widescreen = false;
+  if (s_aspect == kMm7AspectUnset) s_aspect = SNES_WIDESCREEN_FIT;
 }
 
 void Mm7WidescreenPrepareFrame(int drawable_w, int drawable_h, int *frame_w, int *frame_h) {
