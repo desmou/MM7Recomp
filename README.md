@@ -61,7 +61,7 @@ To remove the game, back up those files if you want them and delete the folder. 
 
 - Stage backgrounds fill the margins from the stage's own level data, so the extra view shows what is really there. Where a room ends, the margin shows the room wall, never the next room.
 - The life, weapon and boss bars move to the screen edges. Choose **HUD anchoring: Center** on the **Mods** page to keep them in place.
-- Enemies appear and disappear beyond the wider view, not inside it.
+- Enemies, moving platforms and hazards appear and disappear beyond the wider view, and are drawn across its full width. A few kinds still appear at the original distance (see Known limitations).
 - Screens the level data does not describe stay 4:3 with black side bars: the title, menus, stage select, some transitions, and screens that redraw their own tilemap.
 - With widescreen off, the game is identical to the unmodified recompilation.
 
@@ -77,7 +77,9 @@ Each environment variable turns off one widescreen behaviour when set to `0`. Th
 
 | Variable | Effect when set to `0` |
 | --- | --- |
-| `SNESRECOMP_WS_SPAWN` | Enemies spawn at the original 4:3 distance |
+| `SNESRECOMP_WS_SPAWN` | Enemies, platforms and hazards spawn at the original 4:3 distance |
+| `SNESRECOMP_WS_SPAWN_OBJECTS` | Platforms and hazards spawn at the original 4:3 distance; enemies are unaffected |
+| `SNESRECOMP_WS_SPRITES` | Sprites are drawn only inside the original 4:3 area |
 | `SNESRECOMP_WS_CULL` | Enemies despawn at the original 4:3 distance |
 | `SNESRECOMP_WS_ROOM_EDGES` | Margins show the next room instead of the wall |
 | `SNESRECOMP_WS_BG_AUDIT` | Skips the check that keeps redrawn screens at 4:3 |
@@ -113,6 +115,7 @@ Rebind the keyboard in `build/keybinds.ini` and the controller in the `[GamepadM
 - A complete playthrough has not been done. The Robot Museum, the final Wily fights, the ending and the weapon energy bar have not been checked in widescreen.
 - Checkpoints, boss fights and the Wily stages were checked at 16:9 only.
 - Turbo Man's stage is mostly shown at 4:3, because the stage redraws its own background and the margins can't be filled reliably. Its life bar stays at the original position there.
+- Some things still appear at the original 4:3 distance: enemies that remove themselves when they are off the original screen, enemies released by another object (such as a dispenser), and story characters and pickups.
 - Wider views keep more enemies alive at once. At 32:9 the stage openings peaked at 12 of the game's 16 enemy slots. In a crowded room the game may skip spawning an extra enemy.
 - RecompLauncher setup has been tested by running its setup and start steps directly on Windows. It has not yet been tested inside RecompLauncher or on Linux.
 - The Linux download has been built but not played. macOS downloads will follow once they have been tested on a Mac.

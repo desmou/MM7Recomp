@@ -14,6 +14,7 @@
 #include "snes/metatile_background.h"
 #include "cpu_state.h"
 #include "snes/cart.h"
+#include "snes/dma.h"
 #include "snes/interp_bridge.h"
 #include "snes/ppu.h"
 #include "snes/snes.h"
@@ -149,12 +150,27 @@ void Mm7WidescreenPrepareFrame(int drawable_w, int drawable_h, int *frame_w, int
  * Widening (P9/P10 in snesrecomp's docs/WIDESCREEN_PATTERNS.md): a
  * pre-opcode hook at $C1:34AC runs a second pass first, mirroring the same
  * events over the extra strip of S px (margin rounded up to 32) on each
- * side, and admits only class-3 enemy records. Controllers and everything
- * else still fire from the unmodified native pass, at the 4:3 anchor; enemies
+ * side, and admits the records of visible objects: class 3 (enemies) and
+ * class 0 (platforms, blocks, hazards). Class 1 holds scripted actors (the
+ * opening stage's cutscene actor, type $16, is removed by the previous
+ * scene's cleanup if it exists early and the cutscene then never starts),
+ * so it stays at the 4:3 anchor with the class-2 controllers, which
+ * still fire from the unmodified native pass; objects
  * this pass already created are flagged, so the native pass skips them.
- * An enemy destroyed while its record is still in the extra strip keeps its
- * record flagged until the strip moves off it, so the native pass cannot
- * pop it back in at x=288; this matches a kill in the original game.
+ * An object that is destroyed, or leaves, inside the visible view while its
+ * record is still outside the native window keeps its record flagged until
+ * the record is well inside that window, past the column the native pass
+ * spawns. The native pass therefore cannot bring it back at x=288, which
+ * matches a kill in the original game. One that disappears outside the view
+ * (it wandered off and was culled) is released instead, so the native pass
+ * creates it at the 4:3 anchor as the original game does; scripted enemies
+ * such as the opening stage's mid-boss depend on that.
+ *
+ * Some objects delete themselves when they start outside the 4:3 window,
+ * with a test of their own that the despawn hook below does not reach. One
+ * that is gone within a few frames of an early spawn is handed back to the
+ * native pass, and its type is left to the native pass from then on: it
+ * appears at the 4:3 anchor, exactly as in the original game.
  *
  * Despawn: $C1:00F0 is the off-screen test objects run before JSL $C108DE
  * (delete), with D = the object: offscreen = (x - camX + $48) >= $190. A
@@ -171,7 +187,10 @@ void Mm7WidescreenPrepareFrame(int drawable_w, int drawable_h, int *frame_w, int
  * opening Dr. Light scene never went away, so the scripted run that follows
  * never ended and the player never got control (margins over ~130px).
  *
- * Kill switches: SNESRECOMP_WS_SPAWN=0, SNESRECOMP_WS_CULL=0. */
+ * Kill switches: SNESRECOMP_WS_SPAWN=0 (all early spawning),
+ * SNESRECOMP_WS_SPAWN_OBJECTS=0 (class 0 only), SNESRECOMP_WS_CULL=0.
+ * SNESRECOMP_WS_OBJLOG=<file> logs every object created or removed in the
+ * three pools, for checking the above; it changes nothing. */
 enum {
   kMm7CullCmpPc = 0xC100FC,          /* CMP #$0190 in the off-screen test */
   kMm7CullSpan = 0x0190,
@@ -186,18 +205,37 @@ enum {
   kMm7PrevCamX = 0x1DDF, kMm7PrevCamY = 0x1DE1,
   kMm7EnemyFirst = 0x19C0, kMm7EnemyEnd = 0x1DC0, kMm7EnemyStride = 0x40,
   kMm7EnemyClass = 3,
-  kMm7MaxTracked = 64,
+  kMm7MaxTracked = 96,
+  kMm7SelfCullFrames = 8,   /* gone this soon after an early spawn: its own test */
+};
+
+/* Slot pools by record class, as $C1:080B picks them. Class 2 (stage
+ * controllers, $1E60) is never spawned early. */
+typedef struct Mm7Pool { uint16_t first, end, stride; } Mm7Pool;
+static const Mm7Pool kMm7Pools[4] = {
+  {0x16C0, 0x19C0, 0x30},
+  {0x10C0, 0x15C0, 0x20},
+  {0, 0, 0},
+  {0x19C0, 0x1DC0, 0x40},
 };
 
 static int s_cull_state;                /* 0 unchecked, 1 hooked, -1 refused */
 static int s_cull_k;                    /* K for the hook; 0 = native test */
 static int s_spawn_lead;                /* S for the hook; 0 = native only */
 static int s_spawn_hooked;
-static int s_env_spawn_off = -1, s_env_cull_off = -1;
+static int s_env_spawn_off = -1, s_env_cull_off = -1, s_env_objects_off;
+static uint8_t s_native_only[4][256];   /* [class][type]: left to the native pass */
+static FILE *s_objlog;
 static uint32_t s_frame_counter, s_last_hook_frame;
 static int s_last_hook_step = -1;
 
-typedef struct Mm7Tracked { uint16_t rec, x; uint8_t held; } Mm7Tracked;
+typedef struct Mm7Tracked {
+  uint16_t rec, x, slot;
+  int16_t last_sx, last_sy; /* where it last was on screen, while alive */
+  uint32_t born;            /* s_frame_counter at our spawn */
+  uint8_t held, cls, type;
+} Mm7Tracked;
+static int s_view_margin;   /* visible pixels beside the 4:3 picture */
 static Mm7Tracked s_tracked[kMm7MaxTracked];
 static int s_tracked_count;
 
@@ -239,15 +277,10 @@ static void Mm7NativeWindowX(int cam_x, int *lo, int *hi) {
   *hi = step + 320;
 }
 
-static int Mm7InStrip(int x, int cam_x, int lead) {
-  int lo, hi;
-  Mm7NativeWindowX(cam_x, &lo, &hi);
-  return (x >= lo - lead && x < lo) || (x >= hi && x < hi + lead);
-}
-
-static void Mm7Track(uint16_t rec, uint16_t x) {
+static void Mm7Track(uint16_t rec, uint16_t x, uint16_t slot) {
   if (s_tracked_count < kMm7MaxTracked)
-    s_tracked[s_tracked_count++] = (Mm7Tracked){rec, x, 0};
+    s_tracked[s_tracked_count++] = (Mm7Tracked){
+        rec, x, slot, 0x7FFF, 0x7FFF, s_frame_counter, 0, g_ram[rec + 1], g_ram[rec + 2]};
 }
 
 static void Mm7ReleaseAllHeld(void) {
@@ -256,10 +289,15 @@ static void Mm7ReleaseAllHeld(void) {
   s_tracked_count = 0;
 }
 
-/* Spawn one record exactly as $C1:35D7 does for a class-3 record. */
+/* Spawn one record exactly as $C1:35D7 does: the same slot search for its
+ * class and the same fields, which are common to all classes. */
 static void Mm7SpawnEnemyRecord(uint16_t rec) {
-  if (g_ram[rec] != 0 || g_ram[rec + 1] != kMm7EnemyClass) return;
-  for (uint32_t s = kMm7EnemyFirst; s < kMm7EnemyEnd; s += kMm7EnemyStride) {
+  const int cls = g_ram[rec + 1];
+  if (g_ram[rec] != 0 || (cls != kMm7EnemyClass && cls != 0)) return;
+  if (cls != kMm7EnemyClass && s_env_objects_off) return;
+  if (s_native_only[cls][g_ram[rec + 2]]) return;
+  const Mm7Pool *pool = &kMm7Pools[cls];
+  for (uint32_t s = pool->first; s < pool->end; s += pool->stride) {
     if (Rd16(s) != 0) continue;
     g_ram[rec] = 1;
     g_ram[s] = (uint8_t)(g_ram[s] + 1);
@@ -268,7 +306,7 @@ static void Mm7SpawnEnemyRecord(uint16_t rec) {
     Wr16(s + 0x05, Rd16(rec + 4));
     Wr16(s + 0x08, Rd16(rec + 6));
     Wr16(s + 0x0C, rec);
-    Mm7Track(rec, (uint16_t)Rd16(rec + 4));
+    Mm7Track(rec, (uint16_t)Rd16(rec + 4), (uint16_t)s);
     return;
   }
 }
@@ -307,8 +345,46 @@ static void Mm7SpawnRowStrips(int row_y, int cam_x, int lead) {
   }
 }
 
+/* SNESRECOMP_WS_OBJLOG: one line per object created or removed, in screen
+ * coordinates, with the record it came from (0 or stale for an object another
+ * object created). Reads memory only. */
+static void Mm7ObjectLog(void) {
+  static uint8_t alive[4][64];
+  const int cam_x = Rd16(kMm7CamX), cam_y = Rd16(kMm7CamY);
+  for (int cls = 0; cls < 4; cls++) {
+    const Mm7Pool *pool = &kMm7Pools[cls];
+    if (!pool->stride) continue;
+    int n = 0;
+    for (uint32_t s = pool->first; s < pool->end && n < 64; s += pool->stride, n++) {
+      const int now = Rd16(s) != 0;
+      if (now == alive[cls][n]) continue;
+      alive[cls][n] = (uint8_t)now;
+      const int rec = Rd16(s + 0x0C);
+      const int from_rec = now && rec >= 0xF500 && g_ram[rec + 1] == cls &&
+                           g_ram[rec + 2] == g_ram[s + 0x0A];
+      fprintf(s_objlog, "%u %c c%d s%04x t%02x.%02x x%d y%d cam%d,%d rec%04x%s\n",
+              (unsigned)s_frame_counter, now ? '+' : '-', cls, (unsigned)s,
+              g_ram[s + 0x0A], g_ram[s + 0x0B], (int16_t)(Rd16(s + 0x05) - cam_x),
+              (int16_t)(Rd16(s + 0x08) - cam_y), cam_x, cam_y, from_rec ? rec : 0,
+              now ? "" : " gone");
+    }
+  }
+}
+
+/* SNESRECOMP_WS_OBJLOG: who deletes an object ($C1:08DE), by return address. */
+static void Mm7DeleteLogHook(CpuState *cpu, uint32_t pc24) {
+  (void)pc24;
+  if (!s_objlog || cpu->D < 0x10C0 || cpu->D >= kMm7EnemyEnd) return;
+  const uint32_t sp = cpu->S;
+  fprintf(s_objlog, "%u del s%04x t%02x.%02x x%d from %02X:%04X\n", (unsigned)s_frame_counter,
+          (unsigned)cpu->D, g_ram[cpu->D + 0x0A], g_ram[cpu->D + 0x0B],
+          (int16_t)(Rd16(cpu->D + 0x05) - Rd16(kMm7CamX)),
+          g_ram[(sp + 3) & 0xFFFF], (unsigned)Rd16((sp + 1) & 0xFFFF));
+}
+
 static void Mm7SpawnerHook(CpuState *cpu, uint32_t pc24) {
   (void)cpu; (void)pc24;
+  if (s_objlog) Mm7ObjectLog();
   const int S = s_spawn_lead;
   if (S <= 0) return;
   const int cam_x = Rd16(kMm7CamX), cam_y = Rd16(kMm7CamY);
@@ -331,27 +407,49 @@ static void Mm7SpawnerHook(CpuState *cpu, uint32_t pc24) {
     return;
   }
 
-  /* Enemies we created: hold the record of one destroyed inside the strip;
-   * release it once the strip has moved off it. */
+  /* Objects we created, until their record is inside the native window. */
+  int lo, hi;
+  Mm7NativeWindowX(cam_x, &lo, &hi);
   for (int i = 0; i < s_tracked_count;) {
     Mm7Tracked *t = &s_tracked[i];
-    int in_strip = Mm7InStrip(t->x, cam_x, S);
+    const int alive = Rd16(t->slot) != 0 && Rd16(t->slot + 0x0C) == t->rec;
+    /* Outside the native window, or in the column at its edge that the
+     * native pass spawns as the camera reaches it. */
+    const int pending = t->x >= hi - 32 || t->x < lo + 32;
+    const int far_away = t->x >= hi + S + 64 || t->x < lo - S - 64;
+    if (alive) {
+      t->last_sx = (int16_t)(Rd16(t->slot + 0x05) - cam_x);
+      t->last_sy = (int16_t)(Rd16(t->slot + 0x08) - cam_y);
+      if (!pending) { *t = s_tracked[--s_tracked_count]; continue; }
+      i++;
+      continue;
+    }
     if (t->held) {
-      if (!in_strip) {
+      if (!pending || far_away) {
         g_ram[t->rec] = 0;
         *t = s_tracked[--s_tracked_count];
         continue;
       }
-    } else if (g_ram[t->rec] == 0) {
-      if (in_strip) {
-        g_ram[t->rec] = 1;
-        t->held = 1;
-      } else {
-        *t = s_tracked[--s_tracked_count];
-        continue;
-      }
+      i++;
+      continue;
     }
-    i++;
+    if (pending && !far_away && s_frame_counter - t->born <= kMm7SelfCullFrames) {
+      /* Gone almost at once, by its own off-screen test: give the record
+       * back to the native pass and stop spawning this type early. */
+      s_native_only[t->cls][t->type] = 1;
+      g_ram[t->rec] = 0;
+      if (s_objlog)
+        fprintf(s_objlog, "native-only class %d type %02x (rec %04x)\n", t->cls, t->type, t->rec);
+    } else if (pending && !far_away && g_ram[t->rec] == 0 &&
+               t->last_sx >= -s_view_margin && t->last_sx < 256 + s_view_margin &&
+               t->last_sy >= 0 && t->last_sy < 224) {
+      /* Seen to go: hold its record so it does not come back at the anchor. */
+      g_ram[t->rec] = 1;
+      t->held = 1;
+      i++;
+      continue;
+    }
+    *t = s_tracked[--s_tracked_count];
   }
 
   if ((step) != (prev_x & ~31)) {
@@ -365,12 +463,138 @@ static void Mm7SpawnerHook(CpuState *cpu, uint32_t pc24) {
   }
 }
 
+/* Sprites in the margins ----------------------------------------------------
+ *
+ * The game refuses to draw an object beyond the 4:3 picture in two places, so
+ * without this an enemy that already exists in a margin stays invisible until
+ * it crosses the old screen edge.
+ *
+ * 1. Visibility ($C0:3C72, $C0:3C9E, $C0:3CC4): an object is queued for
+ *    drawing only if x - camX + bias < span, with three bias/span pairs
+ *    ($80/$200, $20/$140, $40/$180). Hooks on the three CMPs widen each
+ *    window by the margin per side: (A + M) >= span + 2M. The same test
+ *    sets the object's on-screen flag ($0E = $81), which game logic reads
+ *    (the opening cutscene waits for the truck's flag to clear, and some
+ *    enemies remove themselves on it), so an object admitted only by the
+ *    widening is queued for drawing with the flag left at 0, as the
+ *    original test would leave it: a hook on the STX $0E at $C0:3CE7.
+ * 2. The OAM emitter ($C0:3EE0, four flip variants): each sprite piece is
+ *    dropped unless x + 16 < $10F, one unsigned compare. Hooks on the four
+ *    CMPs accept x in [-16 - M, 255 + M) (P8 in WIDESCREEN_PATTERNS.md).
+ *
+ * OAM holds nine bits of X, which cannot place a sprite uniquely once the
+ * picture is wider than 512 columns. The emitter's own 16-bit X is therefore
+ * kept per OAM slot as $C0:4106 writes it (slot = $DC, X = $04) and handed to
+ * the PPU when that slot's XY word is uploaded from the buffer at $0700.
+ * Nothing here writes guest memory; only the compares' outcomes change.
+ *
+ * Kill switch: SNESRECOMP_WS_SPRITES=0. */
+enum {
+  kMm7OamWritePc = 0xC04106,
+  kMm7OamBuffer = 0x0700,
+  kMm7OamSlotAddr = 0x00DC,
+  kMm7PieceXAddr = 0x0004,
+  kMm7PieceSpan = 0x010F,
+  kMm7VisibleFlagPc = 0xC03CE7,
+};
+static const uint32_t kMm7PieceCmpPc[4] = {0xC03F6B, 0xC03FDF, 0xC0404D, 0xC040C7};
+static const struct { uint32_t pc; uint16_t span; } kMm7VisibleCmp[3] = {
+  {0xC03C7F, 0x0200}, {0xC03CAB, 0x0140}, {0xC03CD1, 0x0180},
+};
+static int s_sprite_state;              /* 0 unchecked, 1 hooked, -1 refused */
+static int s_sprite_m;                  /* margin for the hooks; 0 = native */
+static int s_env_sprites_off;
+static int s_margin_only_d = -1;      /* object admitted by the widening only */
+static int16_t s_oam_full_x[128];
+static uint8_t s_oam_full_x_set[128];
+
+static void Mm7VisibleHook(CpuState *cpu, uint32_t pc24) {
+  const int M = s_sprite_m;
+  if (M <= 0) return;
+  for (int i = 0; i < 3; i++) {
+    if (kMm7VisibleCmp[i].pc != pc24) continue;
+    const uint16_t native = cpu->A;
+    const uint16_t biased = (uint16_t)(native + M);
+    const int reject = biased >= (uint16_t)(kMm7VisibleCmp[i].span + 2 * M);
+    s_margin_only_d = (!reject && native >= kMm7VisibleCmp[i].span) ? cpu->D : -1;
+    cpu->A = reject ? 0xFFFF : 0x0000;
+    return;
+  }
+}
+
+/* X = $81 on entry, about to become the object's on-screen flag. */
+static void Mm7VisibleFlagHook(CpuState *cpu, uint32_t pc24) {
+  (void)pc24;
+  if (s_margin_only_d == (int)cpu->D) cpu->X = 0;
+  s_margin_only_d = -1;
+}
+
+/* A = piece x + 16 on entry; dead after the compare on both paths. */
+static void Mm7PieceHook(CpuState *cpu, uint32_t pc24) {
+  (void)pc24;
+  const int M = s_sprite_m;
+  if (M <= 0) return;
+  const int v = (int16_t)cpu->A;
+  cpu->A = (v >= -M && v < kMm7PieceSpan + M) ? 0x0000 : 0xFFFF;
+}
+
+static void Mm7OamWriteHook(CpuState *cpu, uint32_t pc24) {
+  (void)cpu; (void)pc24;
+  const unsigned slot = g_ram[kMm7OamSlotAddr];
+  if (slot >= 128) return;
+  s_oam_full_x[slot] = (int16_t)Rd16(kMm7PieceXAddr);
+  s_oam_full_x_set[slot] = 1;
+}
+
+static void Mm7OamUploadHook(uint8_t bank, uint16_t y_addr, uint8_t slot) {
+  if (s_sprite_m <= 0 || !g_ppu || slot >= 128 || !s_oam_full_x_set[slot]) return;
+  if ((bank != 0x00 && bank != 0x7E) || y_addr != kMm7OamBuffer + 4 * slot + 1) return;
+  PpuWsSetOamFullX(g_ppu, slot, s_oam_full_x[slot]);
+}
+
+static int Mm7CmpImmAt(uint32_t pc24, uint16_t value) {
+  const uint8_t *code = Mm7RomBytes(pc24, 3);
+  return code && code[0] == 0xC9 && code[1] == (value & 0xFF) && code[2] == (value >> 8);
+}
+
+static void Mm7ApplySpriteWindows(int margin) {
+  if (s_sprite_state == 0) {
+    s_env_sprites_off = EnvOff("SNESRECOMP_WS_SPRITES");
+    int ok = !s_env_sprites_off;
+    for (int i = 0; ok && i < 4; i++) ok = Mm7CmpImmAt(kMm7PieceCmpPc[i], kMm7PieceSpan);
+    for (int i = 0; ok && i < 3; i++) ok = Mm7CmpImmAt(kMm7VisibleCmp[i].pc, kMm7VisibleCmp[i].span);
+    if (ok) { const uint8_t *c = Mm7RomBytes(kMm7VisibleFlagPc - 2, 4);
+      ok = c && c[0] == 0xA2 && c[1] == 0x81 && c[2] == 0x86 && c[3] == 0x0E; }
+    if (ok) {
+      for (int i = 0; ok && i < 4; i++)
+        ok = interp_bridge_add_pre_opcode_hook(kMm7PieceCmpPc[i], Mm7PieceHook) != 0;
+      for (int i = 0; ok && i < 3; i++)
+        ok = interp_bridge_add_pre_opcode_hook(kMm7VisibleCmp[i].pc, Mm7VisibleHook) != 0;
+      ok = ok && interp_bridge_add_pre_opcode_hook(kMm7OamWritePc, Mm7OamWriteHook) != 0;
+      ok = ok && interp_bridge_add_pre_opcode_hook(kMm7VisibleFlagPc, Mm7VisibleFlagHook) != 0;
+      if (ok) dma_set_oam_xy_notify_hook(Mm7OamUploadHook);
+    }
+    if (!ok && !s_env_sprites_off)
+      fprintf(stderr, "[mm7-ws] sprite drawing code not as expected; "
+                      "sprites stay inside the 4:3 picture\n");
+    s_sprite_state = ok ? 1 : -1;
+  }
+  s_sprite_m = s_sprite_state > 0 ? margin : 0;
+  if (g_ppu) PpuWsEnableOamFullX(g_ppu, s_sprite_m > 0);
+}
+
 static void Mm7ApplyObjectWindows(int margin) {
+  if (margin > 0 || s_sprite_state != 0) Mm7ApplySpriteWindows(margin);
   if (s_env_spawn_off < 0) {
     s_env_spawn_off = EnvOff("SNESRECOMP_WS_SPAWN");
     s_env_cull_off = EnvOff("SNESRECOMP_WS_CULL");
+    s_env_objects_off = EnvOff("SNESRECOMP_WS_SPAWN_OBJECTS");
+    const char *log = getenv("SNESRECOMP_WS_OBJLOG");
+    if (log && log[0]) s_objlog = fopen(log, "w");
+    if (s_objlog) interp_bridge_add_pre_opcode_hook(0xC108DE, Mm7DeleteLogHook);
   }
   s_frame_counter++;
+  s_view_margin = margin;
   const int lead = margin > 0 ? (margin + 31) & ~31 : 0;
 
   /* Spawn: dual pass through the hook. */
@@ -380,7 +604,7 @@ static void Mm7ApplyObjectWindows(int margin) {
     s_last_hook_step = -1;
     s_spawn_lead = S;
   }
-  if (S > 0 && !s_spawn_hooked) {
+  if ((S > 0 || s_objlog) && !s_spawn_hooked) {
     s_spawn_hooked = interp_bridge_add_pre_opcode_hook(kMm7SpawnerPc, Mm7SpawnerHook) ? 1 : -1;
     if (s_spawn_hooked < 0)
       fprintf(stderr, "[mm7-ws] could not hook the spawner; widescreen spawning disabled\n");
