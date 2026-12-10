@@ -467,6 +467,21 @@ static void Mm7ApplyRoomEdges(void) {
   }
 }
 
+/* HUD anchoring workaround. In Turbo Man's stage (stage id 4 at $0B73) the
+ * renderer draws the anchored life bar a second time at its native position,
+ * although OAM holds it once (slots 0-7, one OAM upload per frame, no OAM
+ * priority rotation; confirmed with the OBJ layer isolated). The cause is in
+ * the engine renderer and is reported upstream; until it is fixed, that stage
+ * keeps the HUD at its native position. Kill switch for the workaround:
+ * SNESRECOMP_WS_HUD_STAGE_GUARD=0. */
+enum { kMm7StageIdAddr = 0x0B73, kMm7StageTurboMan = 4 };
+
+static int Mm7HudAnchorUnsafe(void) {
+  static int guard = -1;
+  if (guard < 0) guard = !EnvOff("SNESRECOMP_WS_HUD_STAGE_GUARD");
+  return guard && g_ram[kMm7StageIdAddr] == kMm7StageTurboMan;
+}
+
 void Mm7WidescreenApplyFramePolicy(void) {
   /* Object windows follow the configured margin rather than the per-frame
    * gate: the guest decides spawns before we know which screen it draws. */
@@ -486,7 +501,7 @@ void Mm7WidescreenApplyFramePolicy(void) {
    * 8-23 stay parked until weapon/boss bars need them); gameplay objects
    * start at slot 24. Every HUD element hugs a screen edge, so the left half
    * rides the left margin and the right half the right margin. */
-  if (s_hud_anchored) {
+  if (s_hud_anchored && !Mm7HudAnchorUnsafe()) {
     PpuSetWsHudOamBand(g_ppu, kMm7HudBandLines, 128, 129);
     PpuSetWsHudOamShiftRange(g_ppu, 0, kMm7HudOamSlots);
   }

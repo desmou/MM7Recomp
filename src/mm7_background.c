@@ -129,6 +129,28 @@ static bool stream_valid(const SnesMetatileStream *s, int32_t wx, int32_t wy) {
   return false;
 }
 
+/* Whole-view audit. The 12-point sample above tolerates a single miss so an
+ * in-flight column upload cannot flicker the margins, but some screens (Turbo
+ * Man's factory) rewrite large parts of their tilemap at run time, so the
+ * level data no longer describes what the game draws and the margins would
+ * show the unrewritten blocks as junk. Count mismatches over the whole native
+ * view; more than one 16px column upload's worth (2 x 28 tiles) means the
+ * level data is not this screen's picture. */
+enum { kAuditMaxMiss = 64 };
+
+static bool stream_matches_view(const SnesMetatileStream *s, int32_t wx, int32_t wy) {
+  int miss = 0;
+  for (uint32_t y = 4; y < 224; y += 8) {
+    for (uint32_t x = 4; x < 256; x += 8) {
+      uint32_t px = (uint32_t)wx + x, py = (uint32_t)wy + y;
+      if (source_tile(s, px >> 3, py >> 3) != s_ppu->vram[vram_word(s, px, py) & 0x7FFF] &&
+          ++miss > kAuditMaxMiss)
+        return false;
+    }
+  }
+  return true;
+}
+
 static WsShadowSource world_provider(void *context, uint32_t tx, uint32_t ty,
                                      uint16_t *entry) {
   const SnesMetatileStream *stream = context;
@@ -157,6 +179,24 @@ void Mm7BackgroundConfigureMargins(Snes *snes, Ppu *ppu, uint8_t *ram,
                ppu->bgXsc[1] == profile->layers[1].bgsc;
   bool any = false;
   memset(s_tile_keys, 0, sizeof(s_tile_keys));
+  static int audit_on = -1;
+  if (audit_on < 0) {
+    const char *e = getenv("SNESRECOMP_WS_BG_AUDIT");
+    audit_on = !e || e[0] != '0';
+  }
+  /* Either layer failing the whole-view audit keeps the screen at 4:3: a
+   * margin with only one layer filled would expose the other's stale VRAM. */
+  if (scene && audit_on) for (unsigned layer = 0; layer < 2 && scene; ++layer) {
+    const SnesMetatileStream *stream = &profile->layers[layer];
+    int32_t wx = wram16(stream->worldXAddr), wy = wram16(stream->worldYAddr);
+    int32_t dx = (ppu->hScroll[layer] - wx) & 511, dy = (ppu->vScroll[layer] - wy) & 255;
+    if (dx >= 256) dx -= 512;
+    if (dy >= 128) dy -= 256;
+    wx += dx;
+    wy += dy;
+    if (wx < 0 || wy < 0) continue;
+    if (stream_valid(stream, wx, wy) && !stream_matches_view(stream, wx, wy)) scene = false;
+  }
   if (scene) for (unsigned layer = 0; layer < 2; ++layer) {
     const SnesMetatileStream *stream = &profile->layers[layer];
     int32_t wx = wram16(stream->worldXAddr), wy = wram16(stream->worldYAddr);
