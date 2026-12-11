@@ -6,7 +6,7 @@
 
 **Mega Man 7** for Super Nintendo runs natively on PC using a copy you build from your own ROM, with optional widescreen. Windows x64 and Linux x64 are supported. [Download the latest release](https://github.com/desmou/MM7Recomp/releases/latest) · [1.1.2 release notes](release/notes-1.1.2.md)
 
-<a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
+<a href="https://recomplauncher.com/game/mm7recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
 > **Mega Man 7 (USA) ROM required.** Use `Mega Man 7 (USA).sfc`, 2,097,152 bytes, CRC32 `2d947536`. The downloads contain no game data and no code generated from it. Setup builds the game on your computer from your own copy.
 
