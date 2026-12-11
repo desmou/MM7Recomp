@@ -61,7 +61,7 @@ To remove the game, back up those files if you want them and delete the folder. 
 
 - Stage backgrounds fill the margins from the stage's own level data, so the extra view shows what is really there. Where a room ends, the margin shows the room wall, never the next room.
 - The life, weapon and boss bars move to the screen edges. Choose **HUD anchoring: Center** on the **Mods** page to keep them in place.
-- Enemies, moving platforms and hazards appear and disappear beyond the wider view, and are drawn across its full width. A few kinds still appear at the original distance (see Known limitations).
+- Enemies, moving platforms and hazards appear and disappear beyond the wider view, and are drawn across its full width. Shots fly to the edge of the view. A few kinds still appear at the original distance (see Known limitations).
 - Screens the level data does not describe stay 4:3 with black side bars: the title, menus, stage select, some transitions, and screens that redraw their own tilemap.
 - With widescreen off, the game is identical to the unmodified recompilation.
 
@@ -80,6 +80,7 @@ Each environment variable turns off one widescreen behaviour when set to `0`. Th
 | `SNESRECOMP_WS_SPAWN` | Enemies, platforms and hazards spawn at the original 4:3 distance |
 | `SNESRECOMP_WS_SPAWN_OBJECTS` | Platforms and hazards spawn at the original 4:3 distance; enemies are unaffected |
 | `SNESRECOMP_WS_SPRITES` | Sprites are drawn only inside the original 4:3 area |
+| `SNESRECOMP_WS_SHOTS` | Shots disappear at the edges of the original 4:3 area |
 | `SNESRECOMP_WS_CULL` | Enemies despawn at the original 4:3 distance |
 | `SNESRECOMP_WS_ROOM_EDGES` | Margins show the next room instead of the wall |
 | `SNESRECOMP_WS_BG_AUDIT` | Skips the check that keeps redrawn screens at 4:3 |

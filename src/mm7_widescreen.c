@@ -529,6 +529,22 @@ static void Mm7VisibleFlagHook(CpuState *cpu, uint32_t pc24) {
   s_margin_only_d = -1;
 }
 
+/* The player's shots ($C1:5017) live while (x - camX) & $FF00 == 0, that
+ * is, inside the 256 columns of the 4:3 picture, and are removed at its
+ * edges. A hook on the AND at $C1:5027 extends that to the whole view for
+ * the objects between the player and the spawned pools ($0C40-$10BF).
+ * Kill switch: SNESRECOMP_WS_SHOTS=0. */
+enum { kMm7ShotAndPc = 0xC15027 };
+static int s_shot_m;
+
+static void Mm7ShotHook(CpuState *cpu, uint32_t pc24) {
+  (void)pc24;
+  const int M = s_shot_m;
+  if (M <= 0 || cpu->D < 0x0C40 || cpu->D >= 0x10C0) return;
+  const int v = (int16_t)cpu->A;
+  cpu->A = (v >= -M && v < 256 + M) ? 0x0000 : 0xFF00;
+}
+
 /* A = piece x + 16 on entry; dead after the compare on both paths. */
 static void Mm7PieceHook(CpuState *cpu, uint32_t pc24) {
   (void)pc24;
@@ -580,6 +596,14 @@ static void Mm7ApplySpriteWindows(int margin) {
     s_sprite_state = ok ? 1 : -1;
   }
   s_sprite_m = s_sprite_state > 0 ? margin : 0;
+  static int s_shot_state;
+  if (s_shot_state == 0) {
+    const uint8_t *c = Mm7RomBytes(kMm7ShotAndPc, 3);
+    s_shot_state = (!EnvOff("SNESRECOMP_WS_SHOTS") && c && c[0] == 0x29 && c[1] == 0x00 &&
+                    c[2] == 0xFF && interp_bridge_add_pre_opcode_hook(kMm7ShotAndPc, Mm7ShotHook) != 0)
+                       ? 1 : -1;
+  }
+  s_shot_m = s_shot_state > 0 ? s_sprite_m : 0;
   if (g_ppu) PpuWsEnableOamFullX(g_ppu, s_sprite_m > 0);
 }
 
