@@ -3,10 +3,19 @@
 
 /* Mega Man 7 controller rumble.
  *
- * The SNES pad has no motor, so these are added effects: Mega Man taking a
- * hit (stronger for bigger hits), Mega Man losing a life, a boss taking a
- * hit and a boss going down. They are read from work RAM after each live
- * frame (src/mm7_rumble_detect.c); the game itself is unchanged.
+ * The SNES pad has no motor, so these are added effects, the same set and
+ * strengths as Mega Man V's:
+ *
+ *   boss destroyed       strong, 1.2 s
+ *   Mega Man destroyed   strong, 0.6 s
+ *   Mega Man hit         medium, 0.15-0.25 s, scaled by the damage
+ *   charged shot         light, 0.1 s
+ *   boss hit             very light tap
+ *   enemy destroyed      very light tap, at most one per 12 frames
+ *
+ * They are read from work RAM after each live frame: health, the boss bar
+ * and the game's own sound requests (src/mm7_rumble_detect.c). The game
+ * itself is unchanged.
  *
  * Switches, any one of which turns it off:
  *   - the Rumble entry on the launcher's Mods page;

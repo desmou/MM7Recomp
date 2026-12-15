@@ -13,7 +13,9 @@
 
 /* ── Settings ──────────────────────────────────────────────────────────── */
 
-enum { kStrengthLow = 40, kStrengthMedium = 70, kStrengthHigh = 100 };
+/* Percent of the shared table (src/mm7_rumble_detect.c): Medium is the
+ * table itself, the same as Mega Man V. */
+enum { kStrengthLow = 60, kStrengthMedium = 100, kStrengthHigh = 130 };
 
 static int s_enabled = 1;
 static int s_strength = kStrengthMedium;
@@ -29,7 +31,8 @@ const struct SnesConfigBinding *Mm7RumbleConfigBindings(int *count) {
 }
 
 /* MM7_RUMBLE_LOG=1 prints each event to stderr, with how many controllers
- * it went to: a way to check rumble without holding a controller. */
+ * it went to. With rumble off it prints what would have played, so a test
+ * run can check the events without shaking anything. */
 static int EnvLog(void) {
   static int on = -1;
   if (on < 0) {
@@ -48,10 +51,11 @@ static int EnvOff(void) {
   return off;
 }
 
+/* Snapped to one of the three choices, whatever config.ini holds. */
 static int Strength(void) {
-  if (s_strength <= kStrengthLow) return kStrengthLow;
-  if (s_strength >= kStrengthHigh) return kStrengthHigh;
-  return s_strength;
+  if (s_strength < (kStrengthLow + kStrengthMedium) / 2) return kStrengthLow;
+  if (s_strength > (kStrengthMedium + kStrengthHigh) / 2) return kStrengthHigh;
+  return kStrengthMedium;
 }
 
 /* ── Output ────────────────────────────────────────────────────────────── */
@@ -89,7 +93,9 @@ static uint64_t NowMs(void) {
 static uint64_t s_busy_until;   /* the running effect ends here */
 static uint32_t s_busy_level;   /* and is this strong (low + high) */
 
-static const char *const kNames[] = {"none", "hurt", "death", "boss-hit", "boss-defeated"};
+static const char *const kNames[kMm7RumbleKindCount] = {
+  "none", "boss-destroyed", "destroyed", "hit", "charged-shot", "boss-hit", "enemy-destroyed",
+};
 
 static unsigned s_frame;
 
@@ -97,8 +103,8 @@ static void Play(Mm7RumbleEvent event, Mm7RumbleEffect e) {
   if (!e.ms) return;
   const uint64_t now = NowMs();
   const uint32_t level = (uint32_t)e.low + e.high;
-  /* A weaker effect never cuts a stronger one short, so a boss hit landing
-   * during Mega Man's own hit does not swallow it. */
+  /* A weaker effect never cuts a stronger one short: an enemy tap during a
+   * hit does not end the hit's rumble. */
   if (now < s_busy_until && level < s_busy_level) {
     if (EnvLog()) fprintf(stderr, "[rumble] %s %d: under a stronger effect, skipped\n",
                           kNames[event.kind], event.amount);
@@ -122,6 +128,7 @@ static void Stop(void) {
 
 static Mm7RumbleWatch s_prev;
 static uint64_t s_generation;
+static Mm7RumbleLimiter s_limiter;
 
 void Mm7RumbleAfterRunFrame(const struct SnesDesktopHostFrameStats *stats) {
   s_frame = stats ? (unsigned)stats->frame : 0;
@@ -141,10 +148,16 @@ void Mm7RumbleAfterRunFrame(const struct SnesDesktopHostFrameStats *stats) {
     return;
   }
 
-  const Mm7RumbleEvent event = Mm7RumbleCompare(&s_prev, &now);
+  const Mm7RumbleEvent event = Mm7RumbleCompare(&s_prev, &now, g_ram, sizeof(g_ram));
   s_prev = now;
-  if (!s_enabled || EnvOff()) return;
-  if (event.kind != kMm7RumbleNone) Play(event, Mm7RumbleEffectFor(event, Strength()));
+  if (!Mm7RumbleAllow(&s_limiter, event.kind, s_frame)) return;
+  const Mm7RumbleEffect effect = Mm7RumbleEffectFor(event, Strength());
+  if (s_enabled && !EnvOff()) {
+    Play(event, effect);
+  } else if (EnvLog()) {  /* what would have played: MM7_RUMBLE=0 MM7_RUMBLE_LOG=1 */
+    fprintf(stderr, "[rumble] frame %u %s %d: low=%u high=%u %ums (off)\n", s_frame,
+            kNames[event.kind], event.amount, effect.low, effect.high, (unsigned)effect.ms);
+  }
 }
 
 /* ── Mods page ─────────────────────────────────────────────────────────── */
@@ -158,8 +171,9 @@ static const SnesSettingOption kOptions[] = {
 };
 static const SnesSettingFeature kFeatures[] = {
   {"megaman7.rumble", "rumble", "Rumble", "1.0",
-   "Shakes the controller when Mega Man is hit (harder for bigger hits), "
-   "when he loses a life, when a boss is hit and when a boss is defeated. "
+   "Shakes the controller when a boss is destroyed, when Mega Man is "
+   "destroyed or hit (harder for bigger hits), when he fires a fully charged "
+   "shot, and with a light tap when a boss is hit or an enemy is destroyed. "
    "Every connected controller that has motors rumbles.",
    kOptions, 1, "Controls"},
 };

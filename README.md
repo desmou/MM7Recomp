@@ -113,9 +113,20 @@ Rebind the keyboard in `build/keybinds.ini` and the controller in the `[GamepadM
 
 ### Rumble
 
-A controller with motors rumbles when Mega Man is hit (harder for bigger hits) and when he loses a life, and when a boss is hit or defeated. The Super Nintendo had no rumble, so these effects are new; the game itself is unchanged. Every connected controller rumbles.
+A controller with motors rumbles during play. The Super Nintendo had no rumble, so these effects are new, and the game itself is unchanged. They are the same as in [Mega Man V Recomp](https://github.com/desmou/MMVRecomp):
 
-Rumble is on at Medium strength. To change it, open the launcher's **Mods** page and use the **Rumble** entry: turn it off or choose Low, Medium or High. The same settings are `Rumble` (1 or 0) and `RumbleStrength` (40, 70 or 100) under `[MegaMan7]` in `build/config.ini`. Setting the environment variable `MM7_RUMBLE=0` turns it off for one run, and `MM7_RUMBLE_LOG=1` prints each effect to the console.
+| Event | Rumble |
+| --- | --- |
+| Boss destroyed | Strong, 1.2 s |
+| Mega Man destroyed | Strong, 0.6 s |
+| Mega Man hit | Medium, 0.15–0.25 s, stronger for bigger hits |
+| Fully charged shot | Light, 0.1 s |
+| Boss hit | Very light tap |
+| Enemy destroyed | Very light tap, at most one every 12 frames |
+
+A stronger rumble is never cut short by a weaker one. Every connected controller rumbles.
+
+Rumble is on at Medium strength. To change it, open the launcher's **Mods** page and use the **Rumble** entry: turn it off or choose Low, Medium or High. The same settings are `Rumble` (1 or 0) and `RumbleStrength` (60, 100 or 130, in percent) under `[MegaMan7]` in `build/config.ini`. Setting the environment variable `MM7_RUMBLE=0` turns it off for one run, and `MM7_RUMBLE_LOG=1` prints each effect to the console, including the ones that would have played while rumble is off.
 
 ## Known limitations
 
