@@ -111,6 +111,12 @@ Started without RecompLauncher, this does nothing. Loading a save state or rewin
 
 Rebind the keyboard in `build/keybinds.ini` and the controller in the `[GamepadMap]` section of `build/config.ini`, then restart the game.
 
+### Rumble
+
+A controller with motors rumbles when Mega Man is hit (harder for bigger hits) and when he loses a life, and when a boss is hit or defeated. The Super Nintendo had no rumble, so these effects are new; the game itself is unchanged. Every connected controller rumbles.
+
+Rumble is on at Medium strength. To change it, open the launcher's **Mods** page and use the **Rumble** entry: turn it off or choose Low, Medium or High. The same settings are `Rumble` (1 or 0) and `RumbleStrength` (40, 70 or 100) under `[MegaMan7]` in `build/config.ini`. Setting the environment variable `MM7_RUMBLE=0` turns it off for one run, and `MM7_RUMBLE_LOG=1` prints each effect to the console.
+
 ## Known limitations
 
 - A complete playthrough has not been done. The Robot Museum, the final Wily fights, the ending and the weapon energy bar have not been checked in widescreen.
@@ -145,6 +151,7 @@ cmake --build build -j
 | `snesrecomp/`, `recomp-ui/` | Pinned framework submodules |
 | `release/` | Release notes |
 | `src/mm7_achievements.c`, `third_party/rl-achievements` | Recomp Achievements hooks and the library they use |
+| `src/mm7_rumble.c`, `src/mm7_rumble_detect.c`, `tests/` | Controller rumble, and its test (`-DMM7_TESTS=ON`, then `ctest`) |
 | `recomplauncher.json`, `scripts/launcher_*` | RecompLauncher profile, with its setup and start steps |
 | `.github/workflows/release.yml` | Builds and publishes the downloads |
 

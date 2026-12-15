@@ -10,10 +10,11 @@
  * Guest state (camera, collision, AI, RNG) is never written. */
 
 struct SnesWidescreenMod;
+struct SnesConfigBinding;
 
-/* Register the [MegaMan7] config.ini bindings. Call before the host parses
- * config.ini (i.e. before snesrecomp_desktop_main). */
-void Mm7WidescreenRegisterConfig(void);
+/* The [MegaMan7] config.ini keys this module owns. src/main.c registers
+ * them, with the other modules', before the host parses config.ini. */
+const struct SnesConfigBinding *Mm7WidescreenConfigBindings(int *count);
 
 const struct SnesWidescreenMod *Mm7WidescreenMod(void);
 

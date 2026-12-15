@@ -64,8 +64,9 @@ static const SnesConfigBinding kBindings[] = {
   {"MegaMan7", "WidescreenHudAnchored", SNES_CONFIG_INT, &s_hud_anchored, 0, NULL, NULL},
 };
 
-void Mm7WidescreenRegisterConfig(void) {
-  ConfigSetBindings(kBindings, (int)(sizeof(kBindings) / sizeof(kBindings[0])));
+const SnesConfigBinding *Mm7WidescreenConfigBindings(int *count) {
+  *count = (int)(sizeof(kBindings) / sizeof(kBindings[0]));
+  return kBindings;
 }
 
 static void ws_get(void *ctx, SnesWidescreenSettings *out) {

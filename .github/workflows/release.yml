@@ -307,6 +307,12 @@ jobs:
       - name: Test the download checker
         run: python3 -m unittest discover -s scripts/tests -v
 
+      - name: Test rumble detection
+        run: |
+          cc -std=c99 -Wall -Wextra -Werror -Isrc \
+            tests/mm7_rumble_test.c src/mm7_rumble_detect.c -o mm7_rumble_test
+          ./mm7_rumble_test
+
       - uses: actions/download-artifact@v4
         with:
           path: artifacts

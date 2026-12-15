@@ -27,6 +27,8 @@
 
 #include "host_main.h"
 #include "game_rtl.h"
+#include "config.h"
+#include "mm7_rumble.h"
 #include "mm7_widescreen.h"
 #include "snesrecomp_rom_identity.h"  /* generated from rom_identity.txt */
 
@@ -63,13 +65,30 @@ static const SnesDesktopHostGame kGameHost = {
     .prepare_frame       = Mm7WidescreenPrepareFrame,
     .widescreen_mod      = Mm7WidescreenMod,
     .after_config        = Mm7WidescreenAfterConfig,
+    /* Controller rumble on hits, deaths and bosses (src/mm7_rumble.c), with
+     * its own entry on the Mods page. */
+    .after_run_frame     = Mm7RumbleAfterRunFrame,
+    .mods_provider       = Mm7RumbleModsProvider,
 };
+
+/* config.ini [MegaMan7]: one table for every module's keys, since the host
+ * keeps a single list. Registered before the host parses the file. */
+static void RegisterConfig(void)
+{
+    static SnesConfigBinding all[8];
+    int n = 0, count = 0;
+    const SnesConfigBinding *part = Mm7WidescreenConfigBindings(&count);
+    for (int i = 0; i < count; ++i) all[n++] = part[i];
+    part = Mm7RumbleConfigBindings(&count);
+    for (int i = 0; i < count; ++i) all[n++] = part[i];
+    ConfigSetBindings(all, n);
+}
 
 #ifndef __ANDROID__
 #undef main   /* desktop: keep plain main() even if SDL_main.h remapped it */
 #endif
 int main(int argc, char **argv)
 {
-    Mm7WidescreenRegisterConfig();
+    RegisterConfig();
     return snesrecomp_desktop_main(&kGameHost, argc, argv);
 }

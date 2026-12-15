@@ -44,6 +44,8 @@ add_executable(MegaMan7SNESRecomp
     src/mm7_widescreen.c
     src/mm7_background.c
     src/mm7_achievements.c
+    src/mm7_rumble.c
+    src/mm7_rumble_detect.c
     src/gen_stubs.c
 )
 
@@ -147,3 +149,12 @@ target_include_directories(MegaMan7SNESRecomp PRIVATE
 
 # Netplay is not built into this target.
 # No multitap: two seats, one controller per port.
+
+# Unit tests that need no ROM: cmake -DMM7_TESTS=ON, then ctest.
+option(MM7_TESTS "Build the ROM-free unit tests" OFF)
+if(MM7_TESTS)
+    enable_testing()
+    add_executable(mm7_rumble_test tests/mm7_rumble_test.c src/mm7_rumble_detect.c)
+    target_include_directories(mm7_rumble_test PRIVATE src)
+    add_test(NAME mm7_rumble COMMAND mm7_rumble_test)
+endif()
